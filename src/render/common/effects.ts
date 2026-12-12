@@ -3,11 +3,11 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
   InstancedBufferGeometry, LineSegments, Mesh, NoColorSpace, PlaneGeometry, type Scene, ShaderMaterial, type Texture,
 } from 'three';
-import type { ContactInfo } from '../core/collision';
-import { clamp } from '../core/math';
-import type { Lamp } from '../core/track';
-import { bodyVelocity, type CarInput, type CarState } from '../core/vehicle';
-import type { WetMap } from './scenery';
+import type { ContactInfo } from '../../core/collision';
+import { clamp } from '../../core/math';
+import type { Lamp } from '../../core/track';
+import { bodyVelocity, type CarInput, type CarState } from '../../core/vehicle';
+import type { WetMap } from '../view';
 
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
@@ -49,9 +49,11 @@ class Particles {
         void main() {
           float c = cos(iLook.y), s = sin(iLook.y);
           vec2 q = mat2(c, s, -s, c) * position.xy * iLook.x;
+          vec4 mv = viewMatrix * vec4(iPos, 1.0); // siempre de cara a la cámara
+          mv.xy += q;
           vUv = (position.xy + 0.5) * 0.5 + vec2(mod(iLook.w, 2.0), floor(iLook.w / 2.0)) * 0.5;
           vAlpha = iLook.z; vColor = iColor;
-          gl_Position = projectionMatrix * viewMatrix * vec4(iPos.x + q.x, iPos.y, iPos.z - q.y, 1.0);
+          gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
         uniform sampler2D uMap; varying vec2 vUv; varying float vAlpha; varying vec3 vColor;
@@ -222,6 +224,55 @@ class Sparks {
   }
 }
 
+const STREAKS = 36;
+
+/** Efecto de velocidad: trazos de agua en suspensión que pasan junto a los bordes de la pantalla. */
+class Streaks {
+  private readonly pos = new Float32Array(STREAKS * 6);
+  private readonly col = new Float32Array(STREAKS * 6);
+  private readonly p = new Float32Array(STREAKS * 3); // x, y, vida
+  private readonly geometry = new BufferGeometry();
+
+  constructor(scene: Scene) {
+    this.geometry.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    this.geometry.setAttribute('color', new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage));
+    const lines = new LineSegments(this.geometry, new ShaderMaterial({
+      vertexShader: `attribute vec3 color; varying vec3 vC;
+        void main() { vC = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`,
+      transparent: true, blending: AdditiveBlending, depthWrite: false, depthTest: false,
+    }));
+    lines.frustumCulled = false;
+    lines.renderOrder = 25;
+    scene.add(lines);
+  }
+
+  update(car: CarState, view: { camX: number; camY: number; viewW: number; viewH: number }, dt: number): void {
+    const speed = Math.hypot(car.vx, car.vy);
+    const strength = clamp((speed - 17) / 17, 0, 1);
+    const dx = speed > 0.1 ? car.vx / speed : 1, dy = speed > 0.1 ? car.vy / speed : 0;
+    for (let i = 0; i < STREAKS; i++) {
+      const o = i * 3;
+      let life = this.p[o + 2]! - dt * 2.4;
+      if (life <= 0 && strength > 0 && Math.random() < strength) {
+        // Solo en la periferia: el centro (el coche y la curva) queda limpio.
+        const a = rand(0, Math.PI * 2), r = rand(0.55, 0.98);
+        this.p[o] = view.camX + Math.cos(a) * r * view.viewW / 2;
+        this.p[o + 1] = view.camY + Math.sin(a) * r * view.viewH / 2;
+        life = rand(0.5, 1);
+      }
+      this.p[o + 2] = Math.max(0, life);
+      const x = this.p[o]!, y = this.p[o + 1]!;
+      const length = 0.6 + speed * 0.05;
+      this.pos.set([x, 1.8, -y, x - dx * length, 1.8, -(y - dy * length)], i * 6);
+      const f = Math.sin(Math.PI * Math.max(0, life)) * strength * 0.3;
+      this.col.set([f * 0.75, f * 0.85, f, 0, 0, 0], i * 6);
+    }
+    this.geometry.getAttribute('position').needsUpdate = true;
+    this.geometry.getAttribute('color').needsUpdate = true;
+  }
+}
+
 /** Posiciones de las ruedas respecto al centro: [adelante, izquierda]. */
 const WHEELS = [[1.15, 0.87], [1.15, -0.87], [-1.3, 0.89], [-1.3, -0.89]] as const;
 
@@ -235,11 +286,15 @@ export class Effects {
   /** 1 = todo; 0 = sin humo (para comparar coste). */
   density = 1;
 
-  constructor(scene: Scene, smokeMap: Texture, private readonly lamps: Lamp[], private readonly wet: WetMap) {
+  private readonly streaks: Streaks;
+
+  /** smokeOrder: en la versión A el humo va por debajo del sprite del coche; en la B manda la profundidad. */
+  constructor(scene: Scene, smokeMap: Texture, private readonly lamps: Lamp[], private readonly wet: WetMap, smokeOrder: number) {
     this.marks = new SkidMarks(scene);
-    this.smoke = new Particles(scene, smokeMap, 520, false, 8);
-    this.spray = new Particles(scene, smokeMap, 160, true, 9);
+    this.smoke = new Particles(scene, smokeMap, 520, false, smokeOrder);
+    this.spray = new Particles(scene, smokeMap, 160, true, smokeOrder + 0.5);
     this.sparks = new Sparks(scene);
+    this.streaks = new Streaks(scene);
     this.lampColors = lamps.map((l) => new Color().setStyle(l.color, NoColorSpace));
   }
 
@@ -261,7 +316,7 @@ export class Effects {
     return [Math.min(r, 0.95), Math.min(g, 0.9), Math.min(b, 0.92)];
   }
 
-  update(car: CarState, input: CarInput, contact: ContactInfo, dt: number): void {
+  update(car: CarState, input: CarInput, contact: ContactInfo, dt: number, view: { camX: number; camY: number; viewW: number; viewH: number }): void {
     const { u, v } = bodyVelocity(car);
     const speed = Math.hypot(u, v);
     const slip = speed > 2 ? Math.abs(Math.atan2(v, Math.abs(u))) : 0;
@@ -302,5 +357,6 @@ export class Effects {
     this.smoke.update(dt, 1.6);
     this.spray.update(dt, 2.6);
     this.sparks.update(dt);
+    this.streaks.update(car, view, dt);
   }
 }

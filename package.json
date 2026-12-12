@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "validate": "vite-node scripts/validate.ts",

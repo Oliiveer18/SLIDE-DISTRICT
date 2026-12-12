@@ -4,9 +4,9 @@ import { type CarInput, NEUTRAL } from '../core/vehicle';
 
 export type Scheme = 'deslizar' | 'botones' | 'auto';
 export const SCHEMES: Record<Scheme, string> = {
-  deslizar: 'A · Deslizar para girar',
-  botones: 'B · Botones de giro',
-  auto: 'C · Acelerador automático',
+  deslizar: 'Deslizar para girar',
+  botones: 'Botones de giro',
+  auto: 'Acelerador automático',
 };
 
 type Role = 'steer' | 'left' | 'right' | 'gas' | 'brake' | 'hand';

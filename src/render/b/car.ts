@@ -1,21 +1,15 @@
 /** Coche 3D: materiales PBR, ruedas, balanceo, sombras, faros y luces de las farolas cercanas. */
 import {
   AdditiveBlending, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
-  MeshStandardMaterial, type Object3D, PlaneGeometry, PointLight, type Scene, type Texture, Vector2,
+  MeshStandardMaterial, type Object3D, PointLight, type Scene, type Texture, Vector2,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { clamp } from '../core/math';
-import type { Lamp } from '../core/track';
-import { bodyVelocity, type CarInput, type CarState } from '../core/vehicle';
-import { beam, carShadow, glow } from './textures';
+import { clamp } from '../../core/math';
+import type { Lamp } from '../../core/track';
+import { bodyVelocity, type CarInput, type CarState } from '../../core/vehicle';
+import { CarGround, type RankedLamp, rankLamps } from '../common/carGround';
 
 const WHEEL_R = 0.325;
-const flat = (w: number, h: number, material: MeshBasicMaterial): Mesh => {
-  const m = new Mesh(new PlaneGeometry(w, h), material);
-  m.rotation.x = -Math.PI / 2;
-  return m;
-};
-
 export class CarView {
   readonly root = new Group();
   private readonly chassis = new Group();
@@ -24,21 +18,20 @@ export class CarView {
   private roll = 0;
   private pitch = 0;
   private readonly tail: MeshStandardMaterial[] = [];
-  private readonly tailGlow: Mesh;
-  private readonly shadows: Mesh[] = [];
   private readonly lights: PointLight[] = [];
-  private readonly ground = new Group();
+  private readonly ground: CarGround;
 
-  private constructor(model: Group, scene: Scene, env: Texture, private readonly lamps: Lamp[]) {
+  /** parent: grupo que también se refleja en el asfalto; scene: donde van las sombras de contacto y los faros. */
+  private constructor(model: Group, parent: Object3D, scene: Scene, env: Texture, private readonly lamps: Lamp[]) {
     scene.environment = env;
-    scene.add(new HemisphereLight(0x8fa6d8, 0x2a2118, 0.55));
+    parent.add(new HemisphereLight(0x8fa6d8, 0x2a2118, 0.55));
     const moon = new DirectionalLight(0xaac4ff, 0.7);
     moon.position.set(-6, 10, -5);
-    scene.add(moon);
+    parent.add(moon);
     for (let i = 0; i < 3; i++) {
       const l = new PointLight(0xffb347, 0, 34, 1.6);
       this.lights.push(l);
-      scene.add(l);
+      parent.add(l);
     }
     this.applyMaterials(model);
     for (const name of ['body', 'cabin', 'interior']) {
@@ -55,34 +48,14 @@ export class CarView {
     }
     this.root.add(this.chassis);
 
-    const shadow = carShadow();
-    for (let i = 0; i < 3; i++) {
-      const s = flat(i === 0 ? 4.75 : 4.6, i === 0 ? 2.45 : 2.2,
-        new MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false, toneMapped: false, opacity: i === 0 ? 0.85 : 0 }));
-      s.position.y = 0.012 + i * 0.001;
-      s.renderOrder = 3;
-      this.shadows.push(s);
-      scene.add(s);
-    }
-    const beamMesh = flat(11, 6.4, new MeshBasicMaterial({
-      map: beam(), color: new Color(0.55, 0.66, 0.85), transparent: true, opacity: 0.26, blending: AdditiveBlending,
-      depthWrite: false, toneMapped: false,
-    }));
-    beamMesh.position.set(1.95 + 5.5, 0.03, 0);
-    beamMesh.renderOrder = 4;
-    this.tailGlow = flat(2.6, 3.2, new MeshBasicMaterial({
-      map: glow(), color: new Color(1, 0.04, 0.08), transparent: true, opacity: 0.35, blending: AdditiveBlending,
-      depthWrite: false, toneMapped: false,
-    }));
-    this.tailGlow.position.set(-2.5, 0.035, 0);
-    this.tailGlow.renderOrder = 4;
-    this.ground.add(beamMesh, this.tailGlow);
-    scene.add(this.root, this.ground);
+    this.ground = new CarGround(scene, false);
+    this.root.traverse((o) => { o.castShadow = true; });
+    parent.add(this.root);
   }
 
-  static async load(url: string, scene: Scene, env: Texture, lamps: Lamp[]): Promise<CarView> {
+  static async load(url: string, parent: Object3D, scene: Scene, env: Texture, lamps: Lamp[]): Promise<CarView> {
     const gltf = await new GLTFLoader().loadAsync(url);
-    return new CarView(gltf.scene, scene, env, lamps);
+    return new CarView(gltf.scene, parent, scene, env, lamps);
   }
 
   private applyMaterials(model: Group): void {
@@ -137,8 +110,6 @@ export class CarView {
     const { u, v } = bodyVelocity(car);
     this.root.position.set(car.x, 0, -car.y);
     this.root.rotation.y = car.heading;
-    this.ground.position.copy(this.root.position);
-    this.ground.rotation.y = car.heading;
 
     // Balanceo y cabeceo suaves por la aceleración lateral y longitudinal.
     const k = 1 - Math.exp(-dt * 8);
@@ -157,19 +128,16 @@ export class CarView {
       wheel.rotation.set(0, i < 2 ? car.steer : 0, -this.spin[i]!);
     });
 
-    const braking = input.brake > 0.1 && u > 0.5;
-    for (const t of this.tail) t.emissiveIntensity = (braking || input.handbrake ? 3.4 : 0.9) * (t.userData.core ? 1.6 : 1);
-    (this.tailGlow.material as MeshBasicMaterial).opacity = braking || input.handbrake ? 0.75 : 0.3;
-    this.tailGlow.scale.setScalar(braking || input.handbrake ? 1.35 : 1);
+    const braking = (input.brake > 0.1 && u > 0.5) || input.handbrake;
+    for (const t of this.tail) t.emissiveIntensity = (braking ? 3.4 : 0.9) * (t.userData.core ? 1.6 : 1);
 
-    this.updateLamps(car);
+    const ranked = rankLamps(this.lamps, car.x, car.y);
+    this.ground.update(car, input, ranked);
+    this.updateLamps(ranked);
   }
 
-  /** Las tres farolas que más iluminan el coche: luz real sobre la carrocería y sombras alargadas. */
-  private updateLamps(car: CarState): void {
-    const ranked = this.lamps
-      .map((l) => ({ l, w: l.power / (16 + (l.x - car.x) ** 2 + (l.y - car.y) ** 2) }))
-      .sort((a, b) => b.w - a.w);
+  /** Las tres farolas que más iluminan el coche dan luz real sobre la carrocería. */
+  private updateLamps(ranked: RankedLamp[]): void {
     this.lights.forEach((light, i) => {
       const { l } = ranked[i]!;
       light.position.set(l.x, Math.max(3, l.z * 0.75), -l.y);
@@ -178,20 +146,5 @@ export class CarView {
       const fade = clamp((ranked[i]!.w - ranked[3]!.w) / (ranked[i]!.w + 1e-9) * 2.5, 0, 1);
       light.intensity = 95 * l.power * fade;
     });
-    const base = this.shadows[0]!;
-    base.position.x = car.x;
-    base.position.z = -car.y;
-    base.rotation.z = car.heading;
-    for (let i = 1; i < 3; i++) {
-      const s = this.shadows[i]!;
-      const { l, w } = ranked[i - 1]!;
-      const dx = car.x - l.x, dy = car.y - l.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const length = Math.min(1.3, 0.25 + d * 0.07);
-      s.position.x = car.x + (dx / d) * length;
-      s.position.z = -(car.y + (dy / d) * length);
-      s.rotation.z = car.heading;
-      (s.material as MeshBasicMaterial).opacity = clamp(w * 45, 0, 0.55) * clamp(d / 3, 0, 1);
-    }
   }
 }

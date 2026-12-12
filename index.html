@@ -48,7 +48,11 @@
 
   <div id="title" class="screen">
     <div class="brand"><span>SLIDE</span><em>DISTRICT</em></div>
-    <div class="sub">MUELLE 7 · PRUEBA DE CALIDAD</div>
+    <div class="sub">MUELLE 7 · COMPARACIÓN VISUAL</div>
+    <div class="row versions">
+      <button data-version="a"><b>A</b> · 2D HD cenital</button>
+      <button data-version="b"><b>B</b> · 3D inclinada</button>
+    </div>
     <div id="loading"><div class="bar"><i id="progress"></i></div><div id="loadingText">Cargando…</div></div>
     <div id="menuStart" hidden>
       <button id="play" class="primary">JUGAR</button>
@@ -59,7 +63,7 @@
   </div>
 
   <div id="menu" class="screen" hidden>
-    <h2>PAUSA</h2>
+    <h2>PAUSA · <span id="versionName"></span></h2>
     <div class="row">
       <button id="resume" class="primary">Seguir</button>
       <button id="recover">Recolocar coche</button>
@@ -70,8 +74,10 @@
       <button id="toggleShake"></button>
       <button id="toggleQuality"></button>
       <button id="togglePerf"></button>
+      <button id="toggleCamera"></button>
     </div>
     <div class="row">
+      <button id="switchVersion"></button>
       <button id="stress2">Prueba de 10 minutos</button>
       <button id="showReport" class="primary">Informe de la prueba</button>
     </div>

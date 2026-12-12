@@ -1,5 +1,4 @@
 import './ui/style.css';
-import { Texture, TextureLoader } from 'three';
 import { Autopilot } from './core/autopilot';
 import { FIXED_DT, FixedStepper } from './core/loop';
 import { Track, type TrackData } from './core/track';
@@ -9,11 +8,8 @@ import kestrel from './data/cars/kestrel.json';
 import harbor from './data/tracks/harbor.json';
 import { DriveStats, FrameStats, Heartbeat } from './game/telemetry';
 import { Input, type Scheme, SCHEMES } from './input/input';
-import { CarView } from './render/car';
-import { Effects } from './render/effects';
-import { createEnvironment } from './render/env';
-import { loadRaw, Scenery, WetMap } from './render/scenery';
-import { QUALITY, Stage } from './render/stage';
+import { Rig } from './render/common/rig';
+import { QUALITY, type Version, type View, VERSION_NAMES } from './render/view';
 import { Hud } from './ui/hud';
 
 declare const __VERSION__: string;
@@ -21,8 +17,9 @@ declare const __VERSION__: string;
 const TEST_SECONDS = 600;
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean }
-const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false };
+interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean; version: Version; ortho: boolean }
+const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false };
+const REPORTS = 'slide-district:informes';
 
 function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('slide-district:ajustes') ?? '{}') }; } catch { return { ...DEFAULTS }; }
@@ -36,24 +33,20 @@ async function main(): Promise<void> {
   const started = performance.now();
 
   const canvas = $<HTMLCanvasElement>('game');
-  const stage = new Stage(canvas);
   const track = new Track(harbor as TrackData);
+  const asked = params.get('v');
+  if (asked === 'a' || asked === 'b') settings.version = asked;
+  const version = settings.version;
+  const rig = new Rig();
+  // Cada versión se descarga solo si se elige: así la carga y la memoria de una no pesan en la otra.
+  const view: View = version === 'b'
+    ? new (await import('./render/b/view')).ViewB(canvas, track, rig)
+    : new (await import('./render/a/view')).ViewA(canvas, track, rig);
   const world = new World(track, kestrel as CarParams);
 
   let done = 0;
   const progress = <T>(p: Promise<T>): Promise<T> => p.then((v) => { done++; $('progress').style.width = `${(done / 6) * 100}%`; return v; });
-  const asset = (name: string) => `./assets/${name}`;
-  const env = createEnvironment(stage.renderer);
-  const [base, mask, over, smoke, car] = await Promise.all([
-    progress(loadRaw(asset('harbor_base.webp'), 8)),
-    progress(loadRaw(asset('harbor_mask.webp'))),
-    progress(loadRaw(asset('harbor_over.webp'))),
-    progress(new TextureLoader().loadAsync(asset('smoke.webp'))),
-    progress(CarView.load(asset('kestrel.glb'), stage.scene, env, track.data.lamps)),
-  ]);
-  const wet = new WetMap(mask.image as HTMLImageElement, track.data.bounds);
-  const scenery = new Scenery(stage.scene, track.data, base, mask, over);
-  const effects = new Effects(stage.scene, smoke, track.data.lamps, wet);
+  await view.load(progress);
   await progress(Promise.resolve(document.fonts?.ready));
   const loadSeconds = (performance.now() - started) / 1000;
 
@@ -76,6 +69,7 @@ async function main(): Promise<void> {
   let slowWindows = 0;
   let qualityDrops = 0;
   let input: CarInput = NEUTRAL;
+  let cpu = new FrameStats(); // coste en CPU de simular y preparar cada fotograma
 
   const controls = new Input($('touch'), {
     pause: () => (state === 'play' ? pause() : state === 'pause' ? resume() : undefined),
@@ -85,12 +79,16 @@ async function main(): Promise<void> {
   const applySettings = () => {
     controls.scheme = settings.scheme;
     $('touch').dataset.scheme = settings.scheme;
-    stage.shakeEnabled = settings.shake;
-    stage.setQuality(settings.quality === 'auto' ? 0 : settings.quality);
+    rig.shakeEnabled = settings.shake;
+    if ('ortho' in view) (view as View & { ortho: boolean }).ortho = settings.ortho;
+    view.setQuality(settings.quality === 'auto' ? 0 : settings.quality);
     $('perf').hidden = !settings.perf;
     $('toggleShake').textContent = `Vibración de cámara: ${settings.shake ? 'sí' : 'no'}`;
     $('toggleQuality').textContent = `Resolución: ${settings.quality === 'auto' ? 'automática' : `×${QUALITY[settings.quality]}`}`;
     $('togglePerf').textContent = `Medidor: ${settings.perf ? 'visible' : 'oculto'}`;
+    $('toggleCamera').hidden = version !== 'b';
+    $('toggleCamera').textContent = `Cámara: ${settings.ortho ? 'ortográfica' : 'perspectiva'}`;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-version]')) b.classList.toggle('selected', b.dataset.version === version);
     for (const b of $('schemes').children) b.classList.toggle('selected', (b as HTMLElement).dataset.scheme === settings.scheme);
     save();
   };
@@ -101,6 +99,18 @@ async function main(): Promise<void> {
     b.onclick = () => { settings.scheme = key as Scheme; applySettings(); };
     $('schemes').append(b);
   }
+
+  // Cambiar de versión recarga la página: la otra arranca con la memoria limpia.
+  const switchTo = (v: Version) => {
+    if (v === version) return;
+    settings.version = v;
+    save();
+    const url = new URL(location.href);
+    url.searchParams.set('v', v);
+    location.replace(url);
+  };
+  for (const b of document.querySelectorAll<HTMLElement>('[data-version]')) b.onclick = () => switchTo(b.dataset.version as Version);
+  $('versionName').textContent = VERSION_NAMES[version];
 
   const show = () => {
     $('title').hidden = state !== 'title';
@@ -125,6 +135,7 @@ async function main(): Promise<void> {
     testTime = 0;
     testResult = null;
     testFrames = new FrameStats();
+    cpu = new FrameStats();
     minutes = [];
     interruptions = 0;
     heartbeat.reset();
@@ -136,46 +147,59 @@ async function main(): Promise<void> {
     $('test').hidden = true;
     testResult = {
       completada: completed, segundos: Math.round(testTime), recargasDetectadas: heartbeat.reloads,
-      interrupciones: interruptions, global: testFrames.summary(), porMinuto: minutes.map((m) => ({ fps: +m.fps.toFixed(1), p95: m.percentile(0.95), tirones: m.hitches })),
+      interrupciones: interruptions, global: testFrames.summary(), costeCpuMs: { p50: cpu.percentile(0.5), p95: cpu.percentile(0.95) }, porMinuto: minutes.map((m) => ({ fps: +m.fps.toFixed(1), p95: m.percentile(0.95), tirones: m.hitches })),
     };
     void wakeLock?.release().catch(() => undefined);
   }
 
-  // Estimación de la memoria de vídeo ocupada por las texturas (RGBA sin comprimir, con mipmaps).
-  const textureMegabytes = (): number => {
-    let bytes = 0;
-    const seen = new Set<unknown>();
-    const count = (value: unknown) => {
-      if (!(value instanceof Texture) || seen.has(value)) return;
-      seen.add(value);
-      const image = value.image as { width?: number; height?: number } | undefined;
-      if (image?.width && image.height) bytes += image.width * image.height * 4 * (value.generateMipmaps ? 1.33 : 1);
-    };
-    stage.scene.traverse((o) => {
-      const material = (o as unknown as { material?: Record<string, unknown> & { uniforms?: Record<string, { value: unknown }> } }).material;
-      if (!material) return;
-      for (const v of Object.values(material)) count(v);
-      for (const u of Object.values(material.uniforms ?? {})) count(u.value);
-    });
-    return Math.round(bytes / 1048576);
+  const storedReports = (): Record<string, unknown> => {
+    try { return JSON.parse(localStorage.getItem(REPORTS) ?? '{}'); } catch { return {}; }
   };
 
-  const report = (): string => {
-    const info = stage.renderer.info;
-    const gl = stage.renderer.getContext();
+  // Bytes descargados por esta versión (si el navegador los tenía en caché, cuenta su tamaño).
+  const downloadedMegabytes = (): number => {
+    const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+    const bytes = entries.reduce((sum, e) => sum + (e.transferSize || e.encodedBodySize || 0), 0);
+    return +(bytes / 1048576).toFixed(1);
+  };
+
+  const measure = () => {
+    const info = view.renderer.info;
+    const gl = view.renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    return JSON.stringify({
-      juego: 'SLIDE DISTRICT · Fase 1', version: __VERSION__, fecha: new Date().toISOString(),
+    const memory = view.memory();
+    return {
+      version: __VERSION__, fecha: new Date().toISOString(),
       dispositivo: {
         navegador: navigator.userAgent, pantalla: [screen.width, screen.height, window.devicePixelRatio],
         ventana: [window.innerWidth, window.innerHeight], lienzo: [canvas.width, canvas.height],
         gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null, instalado: matchMedia('(display-mode: standalone)').matches,
       },
-      render: { memoriaTexturasMB: textureMegabytes(), escalaResolucion: stage.pixelRatio, bajadasDeCalidad: qualityDrops, llamadas: info.render.calls, triangulos: info.render.triangles, texturas: info.memory.textures, cargaS: +loadSeconds.toFixed(1) },
-      rendimiento: frames.summary(),
+      render: {
+        memoriaTexturasMB: memory.texturas, memoriaGeometriaMB: memory.geometria, escalaResolucion: view.pixelRatio,
+        bajadasDeCalidad: qualityDrops, llamadas: info.render.calls, triangulos: info.render.triangles,
+        cargaS: +loadSeconds.toFixed(1), descargaMB: downloadedMegabytes(), camara: version === 'b' ? (settings.ortho ? 'ortográfica' : 'perspectiva') : 'cenital',
+      },
+      rendimiento: { ...frames.summary(), costeCpuMs: { p50: cpu.percentile(0.5), p95: cpu.percentile(0.95) } },
       prueba10min: testResult,
       recargasDetectadas: heartbeat.reloads,
       conduccion: { esquema: settings.scheme, entrada: controls.source, mando: controls.gamepadName || null, toques: controls.touches, ...drive.summary(), puntos: world.scorer.banked },
+    };
+  };
+
+  const report = (): string => {
+    const all = storedReports();
+    const current = measure();
+    // Solo se guarda si hay algo jugado, para no pisar una medición buena con una vacía.
+    if (frames.frames > 300 || testResult) {
+      all[version] = current;
+      try { localStorage.setItem(REPORTS, JSON.stringify(all)); } catch { /* sin almacenamiento */ }
+    }
+    const other = version === 'a' ? 'b' : 'a';
+    return JSON.stringify({
+      juego: 'SLIDE DISTRICT · Fase 1 · comparación A/B',
+      [VERSION_NAMES[version]]: current,
+      [VERSION_NAMES[other]]: all[other] ?? 'sin medir todavía: juega esa versión y abre su informe',
     }, null, 1);
   };
 
@@ -185,7 +209,10 @@ async function main(): Promise<void> {
   $('pauseButton').onclick = () => pause();
   $('resume').onclick = () => resume();
   $('recover').onclick = () => { world.recover(); drive.resets++; resume(); };
-  $('restart').onclick = () => { world.scorer.banked = 0; world.recover(); drive = new DriveStats(); frames = new FrameStats(); resume(); };
+  $('restart').onclick = () => { world.scorer.banked = 0; world.recover(); drive = new DriveStats(); frames = new FrameStats(); cpu = new FrameStats(); resume(); };
+  $('toggleCamera').onclick = () => { settings.ortho = !settings.ortho; applySettings(); };
+  $('switchVersion').onclick = () => { report(); switchTo(version === 'a' ? 'b' : 'a'); };
+  $('switchVersion').textContent = `Cambiar a ${VERSION_NAMES[version === 'a' ? 'b' : 'a']}`;
   $('toggleShake').onclick = () => { settings.shake = !settings.shake; applySettings(); };
   $('toggleQuality').onclick = () => {
     settings.quality = settings.quality === 'auto' ? 0 : settings.quality === 2 ? 'auto' : ((settings.quality + 1) as 1 | 2);
@@ -200,7 +227,11 @@ async function main(): Promise<void> {
   };
   $('shareReport').onclick = () => void navigator.share?.({ title: 'Informe SLIDE DISTRICT', text: $<HTMLTextAreaElement>('reportText').value }).catch(() => undefined);
 
-  window.addEventListener('resize', () => stage.resize());
+  window.addEventListener('resize', () => {
+    view.resize();
+    // En vertical no se ve la pista: se pausa (la prueba automática sigue).
+    if (window.innerHeight > window.innerWidth && state === 'play' && !testing) pause();
+  });
   document.addEventListener('visibilitychange', () => {
     previous = 0;
     if (document.hidden && testing) interruptions++;
@@ -220,6 +251,7 @@ async function main(): Promise<void> {
   const tick = (dt: number, draw = true): void => {
     time += dt;
     let contact = world.contact;
+    let simulated = 0;
     if (state !== 'pause') {
       const driving = state === 'play';
       const auto = testing || !driving;
@@ -233,19 +265,17 @@ async function main(): Promise<void> {
         if (driving && !testing) drive.update(world.car, c.impact, world.scorer.multiplier, FIXED_DT);
       }
       if (impact > 2) {
-        stage.kick(Math.min(0.6, impact * 0.05));
+        rig.kick(Math.min(0.6, impact * 0.05));
         if (driving) navigator.vibrate?.(30);
       }
-      if (steps > 0) effects.update(world.car, input, contact, steps * FIXED_DT);
+      simulated = steps * FIXED_DT;
     }
     const car = world.car;
-    stage.follow(car.x, car.y, car.vx, car.vy, track.data.bounds, dt);
-    carView.update(car, input, state === 'pause' ? 0 : dt);
-    scenery.update(time, car, stage.camX, stage.camY, stage.viewW, stage.viewH);
-    if (draw) stage.render();
+    rig.follow(car.x, car.y, car.vx, car.vy, track.data.bounds, dt, window.innerWidth / Math.max(1, window.innerHeight));
+    view.update({ car, input, contact, dt: simulated, time });
+    if (draw) view.render();
     hud.update(world.scorer, speedOf(car), slipAngle(car), dt);
   };
-  const carView = car;
 
   let perfClock = 0;
   const frame = (now: number): void => {
@@ -273,8 +303,8 @@ async function main(): Promise<void> {
       // Resolución adaptable: dos ventanas seguidas lentas bajan un escalón.
       if (recent.total > 3000) {
         slowWindows = recent.percentile(0.9) > 22 ? slowWindows + 1 : 0;
-        if (settings.quality === 'auto' && slowWindows >= 2 && stage.quality < QUALITY.length - 1) {
-          stage.setQuality(stage.quality + 1);
+        if (settings.quality === 'auto' && slowWindows >= 2 && view.quality < QUALITY.length - 1) {
+          view.setQuality(view.quality + 1);
           qualityDrops++;
           slowWindows = 0;
         }
@@ -282,13 +312,15 @@ async function main(): Promise<void> {
       }
     }
     heartbeat.tick(dt);
+    const before = performance.now();
     tick(dt);
+    if (state === 'play') cpu.add(performance.now() - before);
     perfClock += dt;
     if (settings.perf && perfClock > 0.5) {
       perfClock = 0;
-      const i = stage.renderer.info;
+      const i = view.renderer.info;
       $('perf').textContent = `${frames.fps.toFixed(0)} FPS · p95 ${frames.percentile(0.95)} ms · tirones ${frames.hitches}\n` +
-        `×${stage.pixelRatio} ${canvas.width}×${canvas.height} · ${i.render.calls} llamadas · ${(i.render.triangles / 1000).toFixed(0)}k tri · ${effects.particles} part.`;
+        `${VERSION_NAMES[version]} · ×${view.pixelRatio} ${canvas.width}×${canvas.height} · ${i.render.calls} llamadas · ${(i.render.triangles / 1000).toFixed(0)}k tri · ${view.particles} part.`;
     }
     // Los botones de la prueba se apagan al pulsar pausa.
     if (testing && state === 'pause') { endTest(false); show(); }
@@ -306,7 +338,7 @@ async function main(): Promise<void> {
   // Gancho para las capturas automáticas: ?captura detiene el bucle y permite avanzar el reloj a mano.
   if (params.has('captura')) {
     (window as unknown as { sd: unknown }).sd = {
-      world, stage, effects, tick, play, startTest,
+      world, view, rig, tick, play, startTest, report,
       // Avanza la simulación y los efectos; solo dibuja el último fotograma.
       advance: (seconds: number) => {
         const n = Math.round(seconds * 60);

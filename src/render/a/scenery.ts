@@ -1,50 +1,14 @@
 /** Escenario pre-renderizado, capa elevada con paralaje y reflejos en el asfalto mojado. */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
-  InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, PlaneGeometry, type Scene,
-  ShaderMaterial, type Texture, TextureLoader, Vector2,
+  InstancedBufferGeometry, LinearFilter, Mesh, NoColorSpace, PlaneGeometry, type Scene, ShaderMaterial, type Texture, Vector2,
 } from 'three';
-import type { Lamp, TrackData } from '../core/track';
-import type { CarState } from '../core/vehicle';
-import overhead from '../data/tracks/harbor_over.json';
+import type { Lamp, TrackData } from '../../core/track';
+import type { CarState } from '../../core/vehicle';
+import overhead from '../../data/tracks/harbor_over.json';
 
 const CAMERA_HEIGHT = 34; // altura de la cámara virtual para situar los reflejos
 const PARALLAX = 0.06;
-
-export async function loadRaw(url: string, anisotropy = 4): Promise<Texture> {
-  const t = await new TextureLoader().loadAsync(url);
-  t.colorSpace = NoColorSpace; // ya vienen en sRGB y se copian tal cual a la pantalla
-  t.anisotropy = anisotropy;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.magFilter = LinearFilter;
-  return t;
-}
-
-/** Lectura en CPU de la máscara (R = humedad, G = agua) para que el coche reaccione a los charcos. */
-export class WetMap {
-  private readonly data: Uint8ClampedArray;
-  private readonly w: number;
-  private readonly h: number;
-
-  constructor(image: HTMLImageElement, private readonly bounds: number[]) {
-    this.w = image.width;
-    this.h = image.height;
-    const c = document.createElement('canvas');
-    c.width = this.w;
-    c.height = this.h;
-    const ctx = c.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(image, 0, 0);
-    this.data = ctx.getImageData(0, 0, this.w, this.h).data;
-  }
-
-  at(x: number, y: number): number {
-    const [x0, y0, x1, y1] = this.bounds as [number, number, number, number];
-    const i = Math.floor(((x - x0) / (x1 - x0)) * this.w);
-    const j = Math.floor(((y1 - y) / (y1 - y0)) * this.h);
-    if (i < 0 || j < 0 || i >= this.w || j >= this.h) return 0;
-    return this.data[(j * this.w + i) * 4]! / 255;
-  }
-}
 
 const MAX_REFLECTIONS = 40;
 

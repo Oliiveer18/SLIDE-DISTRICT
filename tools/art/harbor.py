@@ -91,6 +91,13 @@ def dist_to_center(x, y):
 W_PX, H_PX = int((X1 - X0) * PPM), int((Y1 - Y0) * PPM)
 
 
+JP_FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"  # Noto Sans CJK (OFL), solo para pintar
+
+
+def face_for(text, latin="DejaVu Sans"):
+    return "Noto Sans CJK JP" if any(ord(ch) > 0x2E80 for ch in text) else latin
+
+
 def PX(x, y):
     return ((x - X0) * PPM, (Y1 - y) * PPM)
 
@@ -140,7 +147,7 @@ class Canvas:
         c.save()
         c.translate(*PX(x, y))
         c.rotate(-angle)
-        c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_ITALIC, cairo.FONT_WEIGHT_BOLD)
+        c.select_font_face(face_for(text), cairo.FONT_SLANT_ITALIC, cairo.FONT_WEIGHT_BOLD)
         c.set_font_size(size_m * PPM)
         e = c.text_extents(text)
         c.move_to(-e[2] / 2 - e[0], -e[3] / 2 - e[1])
@@ -313,8 +320,8 @@ def paint_ground():
                 cv.stroke([tuple(p + t * k * 0.11 - n * 0.14), tuple(p + t * k * 0.11 + n * 0.14)], 0.035)
 
     # Rótulos pintados en la pista
-    for target, text, size, col in (((8, -16), "SLIDE DISTRICT", 1.7, "d9d4c6"), ((37.5, 3), "DRIFT ZONE", 1.6, "ffb347"),
-                                    ((0, 5), "BERTH 7", 1.5, "d9d4c6"), ((-39, 2), "SLOW", 1.8, "ffb347")):
+    for target, text, size, col in (((8, -16), "SLIDE DISTRICT", 1.7, "d9d4c6"), ((37.5, 3), "ドリフト区域", 1.7, "ffb347"),
+                                    ((0, 5), "第七埠頭", 1.9, "d9d4c6"), ((-39, 2), "徐行", 2.4, "ffb347")):
         i = int(np.argmin(((CENTER - target) ** 2).sum(axis=1)))
         cv.rgb(col, 0.55)
         a = math.atan2(TANGENT[i][1], TANGENT[i][0])
@@ -379,7 +386,7 @@ def container_texture(path, base, label, seed):
         c.set_source_rgba(0, 0, 0, 0.17)
         c.rectangle(k * 16 + 8, 6, 4, h - 12)
         c.fill()
-    c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    c.select_font_face(face_for(label), cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     c.set_source_rgba(0.95, 0.93, 0.88, 0.8)
     c.set_font_size(64)
     c.move_to(46, 104)
@@ -529,8 +536,8 @@ def quad_uv(pts, material, uv=((0, 0), (1, 0), (1, 1), (0, 1)), over=False):
 
 
 # ---------------------------------------------------------------- elementos
-CONTAINER_COLORS = [("8e3b2b", "NORDWAVE"), ("1f5c6e", "KAIRO LINE"), ("b0801f", "OSTRA"), ("4a515c", "VOLTA CARGO"),
-                    ("3d6b4f", "MERIDIAN"), ("9a9a92", "HALCYON"), ("24395e", "TIDEPORT"), ("7a2740", "SD FREIGHT")]
+CONTAINER_COLORS = [("8e3b2b", "湾岸物流"), ("1f5c6e", "KAIRO LINE"), ("b0801f", "翠海運"), ("4a515c", "VOLTA CARGO"),
+                    ("3d6b4f", "星野倉庫"), ("9a9a92", "HALCYON"), ("24395e", "潮見ライン"), ("7a2740", "SD FREIGHT")]
 
 
 def container(x, y, ang, length, level=0, variant=None):
@@ -1044,10 +1051,54 @@ def east_side():
         ob = bpy.data.objects.new(text, cu)
         ob.location = (51.6, y, 5.5)
         bpy.context.collection.objects.link(ob)
+        SIGNS.append((ob, 5.1))
+    japanese_signs()
     light("AREA", 51.6, 10.2, 7.0, "3fe0e8", 110, 4.0)
     light("AREA", 51.6, 8.0, 6.6, "ff3d81", 90, 4.0)
     LAMPS.append({"x": 51.6, "y": 11.6, "z": 5.5, "color": "#3fe0e8", "power": 0.7})
     LAMPS.append({"x": 51.6, "y": 8.6, "z": 5.5, "color": "#ff3d81", "power": 0.7})
+
+
+SIGNS = []  # (objeto, altura pegada al tejado) para la versión 3D
+
+
+def neon_text(text, x, y, z, size, material):
+    cu = bpy.data.curves.new("jp", "FONT")
+    cu.body = text
+    cu.font = bpy.data.fonts.load(JP_FONT, check_existing=True)
+    cu.size = size
+    cu.extrude = 0.06
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.materials.append(material)
+    ob = bpy.data.objects.new("jp", cu)
+    ob.location = (x, y, z)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def japanese_signs():
+    """Rótulos luminosos sobre tejados: el distrito habla japonés. Nombres inventados."""
+    panel = mat("signpanel", "0d1017", 0.35, 0.3)
+    colors = {"m": "ff3d81", "c": "3fe0e8", "a": "ffb347", "w": "f2efe8"}
+    mats = {k: mat("jp" + k, "101010", 0.3, 0, emit=v, strength=11 if k != "w" else 6) for k, v in colors.items()}
+    for text, x, y, roof, size, color, glow in (
+        ("湾岸ガレージ", 52.6, -10.0, 4.2, 1.55, "a", "ffb347"),
+        ("深夜整備工場", 52.6, -19.0, 4.2, 1.35, "w", "cfe6ff"),
+        ("スライド地区", 51.6, 4.2, 5.0, 1.3, "w", "cfe6ff"),
+        ("夜走会", 9.0, -5.0, 2.76, 1.25, "m", "ff3d81"),
+        ("潮見埠頭", 52.0, 23.0, 3.6, 1.5, "c", "3fe0e8"),
+    ):
+        top = roof + 1.1
+        width = len(text) * size + 0.7
+        SIGNS.append((box(x, y, top, width, size + 0.6, 0.12, panel), roof + 0.04))
+        for dx in (-width / 2 + 0.12, width / 2 - 0.12):
+            SIGNS.append((box(x + dx, y, top + 0.12, 0.08, size + 0.6, 0.05, mats[color]), roof + 0.1))
+        SIGNS.append((neon_text(text, x, y, top + 0.2, size, mats[color]), roof + 0.14))
+        for dx in (-width / 2 + 0.3, width / 2 - 0.3):
+            box(x + dx, y, roof, 0.14, 0.14, 1.1, mat("steel", "22252b", 0.4, 0.8))
+        light("AREA", x, y - 0.4, top + 1.2, glow, 45, width * 0.6)
+        LAMPS.append({"x": x, "y": y, "z": top, "color": "#" + glow, "power": 0.45})
 
 
 def loading_doors():
@@ -1108,6 +1159,25 @@ def quay_props():
         box(0, y, 0, X1 - X0, 0.14, 0.09, steel)
 
 
+def trolley(x, y, z):
+    """Carro de la grúa: bastidor, motores, tambor de cable y franjas de aviso."""
+    steel = mat("steel", "22252b", 0.4, 0.8)
+    body = mat("trolley", "8a9099", 0.45, 0.5)
+    yellow = mat("crane", "d79a14", 0.4, 0.4)
+    black = mat("cableblk", "101115", 0.5)
+    box(x, y, z, 3.4, 1.8, 0.35, body, over=True)
+    for side in (-1, 1):
+        for k in range(10):  # franjas amarillas y negras en los dos cantos
+            box(x - 1.53 + k * 0.34, y + side * 0.82, z + 0.351, 0.34, 0.16, 0.03, yellow if k % 2 else black, over=True)
+        box(x + side * 1.64, y, z + 0.35, 0.12, 1.8, 0.12, yellow, over=True)
+        box(x + side * 1.05, y, z + 0.35, 0.8, 1.1, 0.42, steel, over=True)  # motores
+        for k in range(4):
+            box(x + side * 1.05 - 0.27 + k * 0.18, y, z + 0.77, 0.07, 0.95, 0.03, body, over=True)
+    for k in range(7):  # tambor de cable
+        box(x - 0.42 + k * 0.14, y, z + 0.35, 0.09, 1.3, 0.34 if k % 6 else 0.5, black if k % 6 else yellow, over=True)
+    box(x, y, z + 0.69, 0.12, 0.12, 0.14, mat("beacon_a", "302000", 0.3, 0, emit="ffb347", strength=9), over=True)
+
+
 def overhead_structures():
     steel = mat("steel", "22252b", 0.4, 0.8)
     yellow = mat("crane", "d79a14", 0.4, 0.4)
@@ -1131,7 +1201,7 @@ def overhead_structures():
         box(gx, y, 9.15, 3.0, 0.16, 0.16, yellow, over=True)
         y += step
         flip *= -1
-    box(gx, 19.0, 9.55, 3.4, 1.8, 0.7, mat("trolley", "3a3f48", 0.4, 0.7), over=True)
+    trolley(gx, 19.0, 9.55)
     box(gx + 1.2, 19.0, 9.0, 0.9, 1.1, 0.9, mat("cab", "c3c0b6", 0.35), over=True)
     for y in (ya, yb):
         box(gx, y, 9.6, 0.3, 0.3, 0.3, mat("beacon", "300a0a", 0.3, 0, emit="ff3030", strength=8), over=True)
@@ -1140,11 +1210,6 @@ def overhead_structures():
         cable((-47.5, -7.2 + k * 0.7, 5.6), (-31.5, -5.2 + k * 0.7, 5.6), 0, 0.24, m, over=True, n=2)
     for x, y in ((-47.3, -6.8), (-31.8, -4.9)):
         box(x, y, 0, 0.5, 1.4, 5.4, steel, over=True)
-    # Cables aéreos
-    black = mat("cableblk", "101115", 0.5)
-    for p0, p1 in (((-20, -23, 7.5), (-18, -4, 5.0)), ((9, -4, 3.0), (20, -23, 7.5)), ((-31, 25, 8), (-18, -3, 5.0)),
-                   ((9, -5, 3.0), (10, 25, 8))):
-        cable(p0, p1, 0.7, 0.035, black)
 
 
 def lamps_and_ambient():

@@ -1,0 +1,154 @@
+/** Versión B: mundo en tres dimensiones con cámara elevada e inclinada. */
+import {
+  Color, DirectionalLight, Group, LinearFilter, Mesh, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  ShadowMaterial, type Texture, TextureLoader, Vector2, WebGLRenderTarget,
+} from 'three';
+import { clamp } from '../../core/math';
+import { bodyVelocity, slipAngle } from '../../core/vehicle';
+import { rankLamps } from '../common/carGround';
+import { Effects } from '../common/effects';
+import { createEnvironment } from '../common/env';
+import { type FrameData, loadRaw, View, WetMap } from '../view';
+import { CarView } from './car';
+import { buildGeometry, createGround, createHalos, loadHarbor3d, type SharedUniforms, sharedUniforms } from './harbor3d';
+
+const TILT = (24 * Math.PI) / 180; // desde la vertical
+const FOV = 22;                    // campo vertical: distorsión baja, paralaje suficiente
+
+export class ViewB extends View {
+  private readonly perspective = new PerspectiveCamera(FOV, 2, 8, 220);
+  private readonly orthographic = new OrthographicCamera(-20, 20, 10, -10, 1, 220);
+  private camera: PerspectiveCamera | OrthographicCamera = this.perspective;
+  private readonly world = new Group(); // lo que se refleja
+  private readonly shared: SharedUniforms = sharedUniforms();
+  private readonly reflection = { uReflection: { value: null as Texture | null }, uResolution: { value: new Vector2(1, 1) } };
+  private target!: WebGLRenderTarget;
+  private effects!: Effects;
+  private car!: CarView;
+  private sun!: DirectionalLight;
+  private shadowFloor!: Mesh;
+  private roll = 0;
+  private readonly clear = new Color(0.018, 0.03, 0.055);
+  ortho = false;
+
+  async load(progress: <T>(p: Promise<T>) => Promise<T>): Promise<void> {
+    const asset = './assets/';
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    const env = createEnvironment(this.renderer);
+    const lamps = this.track.data.lamps;
+    const [base, mask, geometry, smoke, car] = await Promise.all([
+      progress(loadRaw(`${asset}harbor_base.webp`, 8)),
+      progress(loadRaw(`${asset}harbor_mask.webp`)),
+      progress(loadHarbor3d(`${asset}harbor3d.bin`)),
+      progress(new TextureLoader().loadAsync(`${asset}smoke.webp`)) as Promise<Texture>,
+      progress(CarView.load(`${asset}kestrel.glb`, this.world, this.scene, env, lamps)),
+    ]);
+    smoke.magFilter = LinearFilter;
+    this.car = car;
+    this.world.add(buildGeometry(geometry, base, this.shared));
+    this.scene.add(this.world, createHalos(this.track.data, this.shared));
+    this.target = new WebGLRenderTarget(2, 2, { depthBuffer: true });
+    this.reflection.uReflection.value = this.target.texture;
+    createGround(this.scene, this.track.data, base, mask, this.shared, this.reflection);
+    const wet = new WetMap(mask.image as HTMLImageElement, this.track.data.bounds);
+    this.effects = new Effects(this.scene, smoke, lamps, wet, 8);
+
+    // Sombra real del coche, proyectada desde la farola que más le da.
+    this.sun = new DirectionalLight(0xffffff, 0);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(512, 512);
+    const s = this.sun.shadow.camera;
+    s.left = s.bottom = -5;
+    s.right = s.top = 5;
+    s.near = 1;
+    s.far = 30;
+    this.shadowFloor = new Mesh(new PlaneGeometry(12, 12), new ShadowMaterial({ opacity: 0.5, depthWrite: false }));
+    this.shadowFloor.rotation.x = -Math.PI / 2;
+    this.shadowFloor.position.y = 0.016;
+    this.shadowFloor.receiveShadow = true;
+    this.shadowFloor.renderOrder = 3;
+    this.scene.add(this.sun, this.sun.target, this.shadowFloor);
+    this.resize();
+  }
+
+  override resize(): void {
+    super.resize();
+    if (!this.target) return;
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    this.reflection.uResolution.value.copy(size);
+    const scale = this.quality === 0 ? 0.5 : 0.34;
+    this.target.setSize(Math.max(2, Math.round(size.x * scale)), Math.max(2, Math.round(size.y * scale)));
+  }
+
+  update({ car, input, contact, dt, time }: FrameData): void {
+    const rig = this.rig;
+    if (dt > 0) this.effects.update(car, input, contact, dt, rig);
+    this.particles = this.effects.particles;
+    this.car.update(car, input, dt);
+
+    const u = this.shared;
+    u.uTime.value = time;
+    u.uCar.value.set(car.x, -car.y);
+    u.uDir.value.set(Math.cos(car.heading), -Math.sin(car.heading));
+    u.uBrake.value = (input.brake > 0.1 && bodyVelocity(car).u > 0.5) || input.handbrake ? 1 : 0;
+
+    // La cámara se ladea un par de grados con el derrape: se siente sin perder la referencia.
+    const lean = Math.hypot(car.vx, car.vy) > 6 ? clamp(slipAngle(car) * 0.035, -0.028, 0.028) : 0;
+    this.roll += (lean - this.roll) * (1 - Math.exp(-dt * 3));
+
+    const aspect = rig.viewW / rig.viewH;
+    const x = rig.camX + rig.shakeX, z = -rig.camY + rig.shakeY;
+    const distance = (rig.viewH * Math.cos(TILT)) / (2 * Math.tan((FOV * Math.PI) / 360));
+    if (this.ortho) {
+      const c = this.orthographic;
+      c.right = rig.viewW / 2;
+      c.left = -c.right;
+      c.top = (rig.viewH * Math.cos(TILT)) / 2;
+      c.bottom = -c.top;
+      this.camera = c;
+    } else {
+      this.perspective.aspect = aspect;
+      this.camera = this.perspective;
+    }
+    this.camera.position.set(x, distance * Math.cos(TILT), z + distance * Math.sin(TILT));
+    this.camera.lookAt(x, 0, z);
+    this.camera.rotateZ(this.roll);
+    this.camera.updateProjectionMatrix();
+
+    const { l } = rankLamps(this.track.data.lamps, car.x, car.y)[0]!;
+    const dx = l.x - car.x, dy = l.y - car.y, d = Math.hypot(dx, dy) || 1;
+    const lean2 = Math.min(1.1, d / l.z); // inclinación de la sombra
+    this.sun.position.set(car.x + (dx / d) * lean2 * 10, 10, -(car.y + (dy / d) * lean2 * 10));
+    this.sun.target.position.set(car.x, 0, -car.y);
+    this.shadowFloor.position.set(car.x, 0.016, -car.y);
+  }
+
+  render(): void {
+    const r = this.renderer;
+    r.info.reset();
+    // Pasada 1: el mundo del revés, a media resolución, para el asfalto mojado.
+    const background = r.getClearColor(new Color());
+    this.shared.uMirror.value = 1;
+    this.world.scale.y = -1;
+    const visible: [{ visible: boolean }, boolean][] = [];
+    for (const o of this.scene.children) {
+      // El sol sigue presente: si cambiara el número de luces entre pasadas, se reharían los programas.
+      if (o === this.world || o === this.sun || (o.type === 'Mesh' && (o as Mesh).renderOrder === 9)) continue;
+      visible.push([o, o.visible]);
+      o.visible = false;
+    }
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(this.target);
+    r.setClearColor(this.clear, 1);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(null);
+    r.setClearColor(background, 1);
+    for (const [o, v] of visible) o.visible = v;
+    this.world.scale.y = 1;
+    this.shared.uMirror.value = 0;
+    r.shadowMap.autoUpdate = true;
+    // Pasada 2: la escena.
+    r.render(this.scene, this.camera);
+  }
+}

@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { Autopilot } from './core/autopilot';
 import { FIXED_DT, FixedStepper } from './core/loop';
+import { CityTrack, generateCity } from './core/city';
 import { Track, type TrackData } from './core/track';
 import { type CarInput, type CarParams, NEUTRAL, slipAngle, speedOf } from './core/vehicle';
 import { World } from './core/world';
@@ -36,15 +37,17 @@ async function main(): Promise<void> {
   const started = performance.now();
 
   const canvas = $<HTMLCanvasElement>('game');
-  const track = new Track(harbor as TrackData);
   const asked = params.get('v');
-  if (asked === 'a' || asked === 'b') settings.version = asked;
+  if (asked === 'a' || asked === 'b' || asked === 'c') settings.version = asked;
   const version = settings.version;
+  const track: Track = version === 'c' ? new CityTrack(generateCity()) : new Track(harbor as TrackData);
   const rig = new Rig();
   // Cada versión se descarga solo si se elige: así la carga y la memoria de una no pesan en la otra.
-  const view: View = version === 'b'
-    ? new (await import('./render/b/view')).ViewB(canvas, track, rig)
-    : new (await import('./render/a/view')).ViewA(canvas, track, rig);
+  const view: View = version === 'c'
+    ? new (await import('./render/c/view')).ViewC(canvas, track, rig)
+    : version === 'b'
+      ? new (await import('./render/b/view')).ViewB(canvas, track, rig)
+      : new (await import('./render/a/view')).ViewA(canvas, track, rig);
   const garage = new Garage($('garage'), kestrel as CarParams, () => { world.params = garage.params(); refreshGarage(); });
   const world = new World(track, garage.params());
   const refreshGarage = () => { for (const e of document.querySelectorAll('.gc')) e.textContent = `${garage.save.credits.toLocaleString('es-ES')} pts`; };
@@ -102,8 +105,9 @@ async function main(): Promise<void> {
     $('toggleShake').textContent = `Vibración de cámara: ${settings.shake ? 'sí' : 'no'}`;
     $('toggleQuality').textContent = `Resolución: ${settings.quality === 'auto' ? 'automática' : `×${QUALITY[settings.quality]}`}`;
     $('togglePerf').textContent = `Medidor: ${settings.perf ? 'visible' : 'oculto'}`;
-    $('toggleCamera').hidden = version !== 'b';
-    $('toggleCamera').textContent = `Cámara: ${CAMERA_NAMES[settings.camera] ?? 'aérea'}`;
+    $('toggleCamera').hidden = version === 'a';
+    for (const id of ['stress', 'stress2']) $(id).hidden = version === 'c';
+    $('toggleCamera').textContent = `Cámara: ${CAMERA_NAMES[version === 'c' && settings.camera < 1 ? 2 : settings.camera] ?? 'aérea'}`;
     for (const b of document.querySelectorAll<HTMLElement>('[data-version]')) b.classList.toggle('selected', b.dataset.version === version);
     for (const b of $('schemes').children) b.classList.toggle('selected', (b as HTMLElement).dataset.scheme === settings.scheme);
     save();
@@ -195,7 +199,7 @@ async function main(): Promise<void> {
       render: {
         memoriaTexturasMB: memory.texturas, memoriaGeometriaMB: memory.geometria, escalaResolucion: view.pixelRatio,
         bajadasDeCalidad: qualityDrops, llamadas: info.render.calls, triangulos: info.render.triangles,
-        cargaS: +loadSeconds.toFixed(1), descargaMB: downloadedMegabytes(), camara: version === 'b' ? (CAMERA_NAMES[settings.camera] ?? 'aérea') : 'cenital',
+        cargaS: +loadSeconds.toFixed(1), descargaMB: downloadedMegabytes(), camara: version !== 'a' ? (CAMERA_NAMES[settings.camera] ?? 'aérea') : 'cenital',
       },
       rendimiento: { ...frames.summary(), costeCpuMs: { p50: cpu.percentile(0.5), p95: cpu.percentile(0.95) } },
       prueba10min: testResult,
@@ -212,7 +216,7 @@ async function main(): Promise<void> {
       all[version] = current;
       try { localStorage.setItem(REPORTS, JSON.stringify(all)); } catch { /* sin almacenamiento */ }
     }
-    const other = version === 'a' ? 'b' : 'a';
+    const other = version === 'a' ? 'b' : version === 'b' ? 'a' : 'b';
     return JSON.stringify({
       juego: 'SLIDE DISTRICT · Fase 1 · comparación A/B',
       [VERSION_NAMES[version]]: current,
@@ -229,9 +233,10 @@ async function main(): Promise<void> {
   $('resume').onclick = () => resume();
   $('recover').onclick = () => { world.recover(); drive.resets++; resume(); };
   $('restart').onclick = () => { world.scorer.banked = 0; world.recover(); drive = new DriveStats(); frames = new FrameStats(); cpu = new FrameStats(); resume(); };
-  $('toggleCamera').onclick = () => { settings.camera = (settings.camera + 1) % CAMERA_NAMES.length; applySettings(); };
-  $('switchVersion').onclick = () => { report(); switchTo(version === 'a' ? 'b' : 'a'); };
-  $('switchVersion').textContent = `Cambiar a ${VERSION_NAMES[version === 'a' ? 'b' : 'a']}`;
+  $('toggleCamera').onclick = () => { settings.camera = version === 'c' ? (settings.camera === 2 ? 1 : 2) : (settings.camera + 1) % CAMERA_NAMES.length; applySettings(); };
+  const nextVersion: Version = version === 'a' ? 'b' : version === 'b' ? 'c' : 'a';
+  $('switchVersion').onclick = () => { report(); switchTo(nextVersion); };
+  $('switchVersion').textContent = `Cambiar a ${VERSION_NAMES[nextVersion]}`;
   $('toggleShake').onclick = () => { settings.shake = !settings.shake; applySettings(); };
   $('toggleQuality').onclick = () => {
     settings.quality = settings.quality === 'auto' ? 0 : settings.quality === 2 ? 'auto' : ((settings.quality + 1) as 1 | 2);

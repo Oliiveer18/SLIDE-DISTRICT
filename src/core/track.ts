@@ -47,7 +47,7 @@ export class Track {
     return (i + 512) * 4096 + (j + 512);
   }
 
-  private insert(index: number): void {
+  protected insert(index: number): void {
     const s = this.segments[index]!;
     const i0 = Math.floor(Math.min(s.ax, s.bx) / CELL), i1 = Math.floor(Math.max(s.ax, s.bx) / CELL);
     const j0 = Math.floor(Math.min(s.ay, s.by) / CELL), j1 = Math.floor(Math.max(s.ay, s.by) / CELL);

@@ -10,8 +10,8 @@ import type { Rig } from './common/rig';
 export const CAMERA_NAMES = ['aérea', 'persecución alta', 'persecución baja'] as const;
 
 export const QUALITY = [2, 1.6, 1.3] as const;
-export type Version = 'a' | 'b';
-export const VERSION_NAMES: Record<Version, string> = { a: 'A · 2D HD', b: 'B · 3D' };
+export type Version = 'a' | 'b' | 'c';
+export const VERSION_NAMES: Record<Version, string> = { a: 'A · 2D HD', b: 'B · 3D', c: 'C · Ciudad' };
 
 export interface FrameData {
   car: CarState;

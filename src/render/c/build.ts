@@ -67,7 +67,8 @@ const SW = 3.4;
 const CURB = 0.16;
 const info = (kind: number, seed = 0, a = 0, b = 0): Info => [kind, seed, a, b];
 
-export interface Built { meshes: Mesh[]; sources: LightSource[] }
+export interface SignalHead { x: number; y: number; z: number; nx: number; ny: number; it: number; axis: 'x' | 'y' }
+export interface Built { meshes: Mesh[]; sources: LightSource[]; heads: SignalHead[] }
 
 export function buildCity(city: CityData, material: ShaderMaterial): Built {
   const soups = new Map<string, Soup>();
@@ -79,6 +80,7 @@ export function buildCity(city: CityData, material: ShaderMaterial): Built {
   };
   const rnd = rng(city.seed ^ 0x9e3779b9);
   const sources: LightSource[] = [];
+  const heads: SignalHead[] = [];
   const col = (r: number, g: number, b: number): V3 => [r, g, b];
 
   // --- Calzada, aceras y marcas viales ---
@@ -255,18 +257,20 @@ export function buildCity(city: CityData, material: ShaderMaterial): Built {
       s.box(p.x, p.y, 1.5, 0.1, 8.7, 8.85, POLE, info(KIND.metal));
       if (rnd() < 0.5) s.box(p.x + 0.35, p.y, 0.5, 0.45, 6.2, 7.2, col(0.3, 0.32, 0.3), info(KIND.metal));
     } else if (p.kind === 'signal') {
-      s.box(p.x, p.y, 0.16, 0.16, CURB, 5.2, POLE, info(KIND.metal));
-      const toward = Math.atan2(-p.y, -p.x); // se asoma hacia el centro del cruce más cercano
-      void toward;
-      const it = city.intersections.reduce((best, c) => (Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? c : best));
-      const ang = Math.atan2(it.y - p.y, it.x - p.x);
-      const hx = p.x + Math.cos(ang) * 1.6, hy = p.y + Math.sin(ang) * 1.6;
-      s.box(p.x + Math.cos(ang) * 0.8, p.y + Math.sin(ang) * 0.8, 1.6, 0.1, 5.0, 5.12, POLE, info(KIND.metal), ang);
-      s.box(hx, hy, 0.35, 0.95, 4.7, 5.65, col(0.05, 0.05, 0.06), info(KIND.metal), ang);
-      const phaseOn = Math.floor(rnd() * 3);
-      const lc: V3[] = [col(1, 0.1, 0.08), col(1, 0.7, 0.1), col(0.2, 1, 0.45)];
-      for (let k = 0; k < 3; k++) s.box(hx + Math.cos(ang) * 0.19, hy + Math.sin(ang) * 0.19, 0.06, 0.26, 5.42 - k * 0.3, 5.64 - k * 0.3, lc[k]!, info(KIND.glow, 0, k === phaseOn ? 3.2 : 0.12), ang);
-      if (phaseOn !== 1) sources.push({ x: hx, y: hy, z: 5, r: phaseOn === 0 ? 0.9 : 0.15, g: phaseOn === 0 ? 0.1 : 0.9, b: phaseOn === 0 ? 0.08 : 0.35, radius: 7 });
+      s.box(p.x, p.y, 0.16, 0.16, CURB, 5.4, POLE, info(KIND.metal));
+      let bi = 0;
+      city.intersections.forEach((c, k) => { if (Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(city.intersections[bi]!.x - p.x, city.intersections[bi]!.y - p.y)) bi = k; });
+      const it = city.intersections[bi]!;
+      const sx = p.x >= it.x ? 1 : -1, sy = p.y >= it.y ? 1 : -1;
+      for (const axis of ['x', 'y'] as const) {
+        // Cada cabeza mira a quien se acerca por su eje; el brazo la saca sobre la calzada.
+        const nx = axis === 'x' ? sx : 0, ny = axis === 'y' ? sy : 0;
+        const hx = p.x - nx * 1.9, hy = p.y - ny * 1.9, z = axis === 'x' ? 5.15 : 4.4;
+        const ang = axis === 'x' ? 0 : Math.PI / 2;
+        s.box(p.x - nx * 0.95, p.y - ny * 0.95, 1.9, 0.1, z + 0.35, z + 0.47, POLE, info(KIND.metal), ang);
+        s.box(hx, hy, axis === 'x' ? 0.34 : 0.95, axis === 'x' ? 0.95 : 0.34, z - 0.5, z + 0.45, col(0.05, 0.05, 0.06), info(KIND.metal));
+        heads.push({ x: hx + nx * 0.18, y: hy + ny * 0.18, z, nx, ny, it: bi, axis });
+      }
     } else {
       const ang = p.angle ?? 0;
       const vc: V3[] = [col(0.9, 0.9, 0.95), col(0.9, 0.12, 0.12), col(0.1, 0.45, 0.9)];
@@ -340,5 +344,5 @@ export function buildCity(city: CityData, material: ShaderMaterial): Built {
     m.matrixAutoUpdate = false;
     meshes.push(m);
   }
-  return { meshes, sources };
+  return { meshes, sources, heads };
 }

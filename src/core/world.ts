@@ -1,6 +1,7 @@
 /** Un paso completo de juego sin dibujo: coche, barreras y puntuación. */
 import { collide, type ContactInfo } from './collision';
 import { DriftScorer } from './scoring';
+import type { Traffic } from './traffic';
 import type { Track } from './track';
 import { type CarInput, type CarParams, type CarState, createCarState, slipAngle, speedOf, stepCar } from './vehicle';
 
@@ -10,6 +11,10 @@ export class World {
   car: CarState;
   scorer = new DriftScorer();
   contact: ContactInfo = { impact: 0, x: 0, y: 0, nx: 0, ny: 0, slide: 0, clearance: 10 };
+  /** Tráfico de la ciudad (solo en la versión C). */
+  traffic: Traffic | null = null;
+  /** Avisos para el jugador ("pasada rozando…"); el juego los vacía en cada fotograma. */
+  events: string[] = [];
 
   constructor(readonly track: Track, public params: CarParams) {
     this.car = this.spawn();
@@ -33,6 +38,13 @@ export class World {
   step(input: CarInput, dt: number): ContactInfo {
     stepCar(this.car, this.params, input, dt);
     this.contact = collide(this.car, this.params, this.track);
+    if (this.traffic) {
+      this.traffic.step(dt, this.car);
+      const hit = this.traffic.collidePlayer(this.car, this.params.mass);
+      if (hit && hit.impact > this.contact.impact) this.contact = { ...this.contact, impact: hit.impact, x: hit.x, y: hit.y, nx: hit.nx, ny: hit.ny };
+      const bonus = this.traffic.nearMiss(this.car);
+      if (bonus > 0) { this.scorer.bonus(bonus); this.events.push(`PASADA RASANTE +${bonus}`); }
+    }
     this.scorer.update({
       x: this.car.x,
       y: this.car.y,

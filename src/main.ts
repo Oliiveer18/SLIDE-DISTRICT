@@ -2,6 +2,7 @@ import './ui/style.css';
 import { Autopilot } from './core/autopilot';
 import { FIXED_DT, FixedStepper } from './core/loop';
 import { CityTrack, generateCity } from './core/city';
+import { Traffic } from './core/traffic';
 import { Track, type TrackData } from './core/track';
 import { type CarInput, type CarParams, NEUTRAL, slipAngle, speedOf } from './core/vehicle';
 import { World } from './core/world';
@@ -50,6 +51,7 @@ async function main(): Promise<void> {
       : new (await import('./render/a/view')).ViewA(canvas, track, rig);
   const garage = new Garage($('garage'), kestrel as CarParams, () => { world.params = garage.params(); refreshGarage(); });
   const world = new World(track, garage.params());
+  if (track instanceof CityTrack) world.traffic = new Traffic(track.city);
   const refreshGarage = () => { for (const e of document.querySelectorAll('.gc')) e.textContent = `${garage.save.credits.toLocaleString('es-ES')} pts`; };
   refreshGarage();
 
@@ -302,11 +304,12 @@ async function main(): Promise<void> {
         if (slip > 0.17 && speed > 6) controls.rumble(0.12 + Math.min(0.35, slip * 0.4), 0.05 + Math.min(0.25, speed * 0.006), 90);
         if (world.scorer.banked > lastBanked) { controls.rumble(0.7, 0.3, 110); navigator.vibrate?.(12); garage.earn(world.scorer.banked - lastBanked); refreshGarage(); } // puntos cobrados
         lastBanked = world.scorer.banked;
-      }
+        if (world.events.length) { toast(world.events[world.events.length - 1]!); world.events.length = 0; controls.rumble(0.35, 0.15, 70); }
+      } else world.events.length = 0;
     }
     const car = world.car;
     rig.follow(car.x, car.y, car.vx, car.vy, track.data.bounds, dt, window.innerWidth / Math.max(1, window.innerHeight));
-    view.update({ car, input, contact, dt: simulated, time });
+    view.update({ car, input, contact, dt: simulated, time, traffic: world.traffic });
     if (draw) view.render();
     hud.update(world.scorer, speedOf(car), slipAngle(car), dt);
   };

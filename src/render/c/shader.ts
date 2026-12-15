@@ -129,10 +129,13 @@ const FRAGMENT = `
         albedo *= 0.6;
       } else if (type > 1.5) {                    // muro cortina
         win = box(vec2(fx, fy), vec2(0.04, 0.06), vec2(0.96, 0.94), aa / vec2(modW, floorH));
-        float on = step(hash31(vec3(cx, fl, seed * 53.0)), litChance * 0.8);
+        win *= 1.0 - 0.5 * step(0.92, fy) ;
+        float on = step(hash31(vec3(cx, fl, seed * 53.0)), litChance * 0.75);
         float shade = 0.5 + 0.5 * vnoise(vec2(cx * 0.7, fl * 0.9) + seed * 20.0);
         inside = windowTone(hash31(vec3(cx, fl, 5.0))) * on * (0.3 + shade * 0.6) * 0.85;
         glass = glass + vec3(0.02, 0.035, 0.07) * (0.4 + 0.6 * smoothstep(0.0, 1.0, q.y / max(hAbove, 1.0)));
+        float bl = step(0.55, hash31(vec3(cx, fl, 21.0)));
+        inside *= (0.2 + 0.8 * smoothstep(0.05, 0.95, fy)) * mix(1.0, 0.3 + 0.7 * step(0.5, fract(fx * 5.0)), bl);
         lit = on;
       } else if (type > 0.5) {                   // oficinas: ventana corrida
         win = box(vec2(fx, fy), vec2(0.0, 0.3), vec2(1.0, 0.78), aa / vec2(modW, floorH));
@@ -145,7 +148,7 @@ const FRAGMENT = `
         win = box(vec2(fx, fy), vec2(0.17, 0.3), vec2(0.83, 0.84), aa / vec2(modW, floorH));
         float on = step(hash31(vec3(cx, fl, seed * 47.0)), litChance);
         float tv = step(0.88, hash31(vec3(cx, fl, 11.0)));
-        float blind = 0.55 + 0.45 * smoothstep(0.5, 0.85, fy) ;
+        float blind = 0.35 + 0.65 * smoothstep(0.45, 0.9, fy) ;
         inside = (windowTone(hash31(vec3(cx, fl, 2.0))) * 0.8 * blind * (0.4 + 0.8 * hash31(vec3(cx, fl, 7.0)))
                  + tv * vec3(0.2, 0.45, 1.0) * (0.6 + 0.4 * sin(uTime * 9.0 + cx * 3.0))) * on;
         float slab = box(vec2(fx, fy), vec2(0.0, 0.0), vec2(1.0, 0.12), aa / vec2(modW, floorH));

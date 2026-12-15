@@ -20,6 +20,8 @@ export interface FrameData {
   /** Segundos de juego avanzados (0 en pausa). */
   dt: number;
   time: number;
+  /** Tráfico de la ciudad, si lo hay. */
+  traffic?: import('../core/traffic').Traffic | null;
 }
 
 export async function loadRaw(url: string, anisotropy = 4): Promise<Texture> {

@@ -93,6 +93,13 @@ export class DriftScorer {
     this.stepMeters = 0;
   }
 
+  /** Puntos extra al instante (pasar rozando al tráfico): entran en la cadena y la mantienen viva. */
+  bonus(points: number): void {
+    this.pending += points * this.multiplier;
+    this.idle = 0;
+    this.raise(0.5);
+  }
+
   private raise(by: number): void {
     this.multiplier = Math.min(SCORING.maxMultiplier, this.multiplier + by);
   }

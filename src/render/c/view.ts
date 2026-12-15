@@ -17,6 +17,7 @@ import { buildCity } from './build';
 import { bake } from './lightmap';
 import { blankTexture, type CityUniforms, cityMaterial } from './shader';
 import { createSignAtlas } from './signs';
+import { TrafficView } from './trafficView';
 import { CityTrack } from '../../core/city';
 
 const TILT = (24 * Math.PI) / 180; // desde la vertical
@@ -58,6 +59,7 @@ export class ViewC extends View {
   private chaseYaw = 0;
   private chaseStarted = false;
   private sky!: Mesh;
+  private trafficView!: TrafficView;
 
   async load(progress: <T>(p: Promise<T>) => Promise<T>): Promise<void> {
     const asset = './assets/';
@@ -83,6 +85,9 @@ export class ViewC extends View {
     uniforms.uLight.value = light.texture;
     uniforms.uLightBox.value = light.box;
     for (const m of built.meshes) this.world.add(m);
+    this.trafficView = new TrafficView(city, built.heads, this.shared, uniforms.uLight, uniforms.uLightBox);
+    this.world.add(this.trafficView.group);
+    this.scene.add(this.trafficView.overlay);
     this.scene.add(this.world, createHalos(this.track.data, this.shared));
     this.sky = createSky(this.shared);
     this.scene.add(this.sky);
@@ -119,8 +124,9 @@ export class ViewC extends View {
     this.target.setSize(Math.max(2, Math.round(size.x * scale)), Math.max(2, Math.round(size.y * scale)));
   }
 
-  update({ car, input, contact, dt, time }: FrameData): void {
+  update({ car, input, contact, dt, time, traffic }: FrameData): void {
     const rig = this.rig;
+    this.trafficView.update(traffic ?? null);
     if (dt > 0) this.effects.update(car, input, contact, dt, rig);
     this.particles = this.effects.particles;
     this.car.update(car, input, dt);

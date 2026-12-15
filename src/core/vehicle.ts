@@ -31,6 +31,7 @@ export interface CarParams {
   counterAssist: number; // 0..1, ayuda de contravolante
   driftGripLoss: number; // agarre trasero que se pierde al mantener el gas derrapando (0..1)
   releaseAssist: number; // ayuda de contravolante con el stick suelto
+  downforce?: number; // agarre lateral extra a alta velocidad: 1 + downforce·(v/40)²
   softSlipLimit: number; // rad, a partir de aquí se amortigua el giro
   spinDamping: number; // 1/s
   dragCoeff: number; // N/(m/s)²
@@ -99,7 +100,8 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   // Volante: en agarre, el recorrido se ajusta a lo que el neumático puede dar a esa velocidad
   // (si no, un toque a 70 km/h provoca un trompo). Derrapando se abre todo para contravolantear.
   const beta = u > 2 ? Math.atan2(v, u) : 0;
-  const gripLimit = Math.atan((L * p.muFront * G) / Math.max(speed * speed, 1)) + p.peakSlipFront;
+  const dfl = 1 + (p.downforce ?? 0) * Math.min(1.4, (speed / 40) ** 2);
+  const gripLimit = Math.atan((L * p.muFront * dfl * G) / Math.max(speed * speed, 1)) + p.peakSlipFront;
   const drifting = clamp((Math.abs(beta) - 0.12) / 0.2, 0, 1);
   const calm = Math.min(p.maxSteer, gripLimit);
   const reach = calm + (p.maxSteer - calm) * drifting;
@@ -135,8 +137,8 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const sliding = u > 2 ? clamp((Math.abs(Math.atan2(v, u)) - 0.12) / 0.2, 0, 1) : 0;
   const hold = (p.idleDriftHold ?? 1) + (1 - (p.idleDriftHold ?? 1)) * clamp(Math.abs(steerIn) * 3, 0, 1);
   const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * hold * sliding * clamp((throttle - 0.35) / 0.4, 0, 1));
-  const latF = -p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
-  const latR = -maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);
+  const latF = -dfl * p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
+  const latR = -dfl * maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);
 
   const cs = Math.cos(s.steer);
   const sn = Math.sin(s.steer);
@@ -152,9 +154,10 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
 
   // Estabilizador: solo actúa si el giro está aumentando un derrape ya excesivo.
   const slip = u > 1 ? Math.atan2(v, u) : 0;
-  // Si el jugador empuja el stick hacia el giro con gas (o freno de mano) quiere dar la vuelta: no se frena.
-  const wantsSpin = Math.abs(steerIn) > 0.5 && steerIn * s.yawRate > 0 && (throttle > 0.4 || input.handbrake);
-  if (!wantsSpin && Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * dt);
+  // Si empuja el stick hacia el giro con gas (o freno de mano) y va despacio, quiere un donut: no se frena.
+  // A velocidad de curva el estabilizador sigue, para que el derrape se quede en ~35° y salga la curva.
+  const push = Math.abs(steerIn) > 0.5 && steerIn * s.yawRate > 0 && (throttle > 0.4 || input.handbrake) ? clamp((15 - speed) / 6, 0, 1) : 0;
+  if (Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * (1 - push) * dt);
 
   // A baja velocidad las ecuaciones de deslizamiento oscilan: mezcla con giro cinemático.
   const low = 1 - clamp(speed / KINEMATIC_BELOW, 0, 1);

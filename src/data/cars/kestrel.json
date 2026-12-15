@@ -29,5 +29,6 @@
   "driftGripLoss": 0.4,
   "releaseAssist": 1.0,
   "slideScrub": 140,
-  "idleDriftHold": 0.1
+  "idleDriftHold": 0.1,
+  "downforce": 1.2
 }

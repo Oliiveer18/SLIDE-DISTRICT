@@ -64,8 +64,8 @@ describe('derrape progresivo', () => {
   it('hay ángulos intermedios, no solo agarre o derrape completo', () => {
     const steps = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((st) => angle(20, st, 0.8));
     expect(steps.some((a) => a > 8 && a < 20)).toBe(true);
-    expect(steps.some((a) => a >= 20 && a < 35)).toBe(true);
-    expect(Math.max(...steps)).toBeGreaterThan(35);
+    expect(steps.some((a) => a >= 20 && a < 40)).toBe(true);
+    expect(Math.max(...steps)).toBeGreaterThan(40);
   });
   it('con poco stick el coche apenas se desliza, a cualquier velocidad', () => {
     for (const v0 of [10, 20, 30, 38]) expect(angle(v0, 0.45, 1)).toBeLessThan(5);
@@ -84,6 +84,29 @@ describe('velocidad en el derrape', () => {
         stepCar(s, kestrel as unknown as CarParams, { steer: t < 0.25 ? 0 : 0.7, throttle: 1, brake: 0, handbrake: false }, 1 / 120);
       }
       expect(Math.hypot(s.vx, s.vy)).toBeGreaterThan(v0 * 0.75);
+    }
+  });
+});
+
+describe('donut sostenido', () => {
+  const donut = (v0: number, hb: number, T: number) => {
+    const s = createCarState(0, 0, 0);
+    s.vx = v0;
+    let total = 0, prev = 0, minSpeed = Infinity, far = 0;
+    for (let t = 0; t < T; t += 1 / 120) {
+      stepCar(s, kestrel as unknown as CarParams, { steer: t < 0.2 ? 0 : 1, throttle: 1, brake: 0, handbrake: t > 0.2 && t < 0.2 + hb }, 1 / 120);
+      total += s.heading - prev; prev = s.heading;
+      if (t > 3) minSpeed = Math.min(minSpeed, Math.hypot(s.vx, s.vy));
+      far = Math.max(far, Math.hypot(s.x, s.y));
+    }
+    return { turns: total / (2 * Math.PI), minSpeed, far };
+  };
+  it('con freno de mano a baja velocidad se queda dando vueltas: no se para y no se aleja', () => {
+    for (const v0 of [6, 10]) {
+      const r = donut(v0, 0.5, 12);
+      expect(r.turns).toBeGreaterThan(3);
+      expect(r.minSpeed).toBeGreaterThan(8);
+      expect(r.far).toBeLessThan(25);
     }
   });
 });

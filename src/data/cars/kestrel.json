@@ -39,5 +39,10 @@
   "engineBrake": 3500,
   "driftSpeed0": 18,
   "driftSpeed1": 32,
-  "driftStick0": 0.5
+  "driftStick0": 0.5,
+  "donutYaw": 1.8,
+  "donutSpeed": 11,
+  "driftGrip": 0.6,
+  "driftPull": 8,
+  "yawAccelMax": 10
 }

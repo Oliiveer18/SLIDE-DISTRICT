@@ -36,11 +36,16 @@ export interface CarParams {
   driftSpeed0?: number; // m/s: por debajo, girar nunca derrapa
   driftSpeed1?: number; // m/s: a partir de aquí el derrape llega al máximo
   driftStick0?: number; // 0..1: stick mínimo para que empiece el derrape
+  driftGrip?: number; // agarre lateral extra derrapando con el stick hacia el giro: cierra la curva
+  driftPull?: number; // rad/s²: máximo empuje del giro al entrar en el derrape (menos = entrada más suave)
+  yawAccelMax?: number; // rad/s²: tope a lo rápido que puede empezar o parar el giro
+  donutYaw?: number; // rad/s: giro sostenido de un donut (stick a tope + gas, ya de lado, o freno de mano)
+  donutSpeed?: number; // m/s: velocidad que mantiene el coche dando vueltas
   driftDrive?: number; // empuje extra con gas mientras va de lado: compensa lo que frena el neumático arrastrado
   driftAngle?: number; // rad: ángulo de derrape al máximo de gas y stick
   driftDamp?: number; // amortiguación de ese empuje
   driftHold?: number; // rad/s² por rad: cuánto empuja el coche hacia el ángulo que pide el conductor
-  downforce?: number; // agarre lateral extra a alta velocidad: 1 + downforce·(v/40)²
+  downforce?: number; // agarre lateral extra a alta velocidad: 1 + downforce·min(1,4,(v/40)²)
   softSlipLimit: number; // rad, a partir de aquí se amortigua el giro
   spinDamping: number; // 1/s
   dragCoeff: number; // N/(m/s)²
@@ -107,11 +112,20 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const speed = Math.hypot(u, v);
   const L = p.cgToFront + p.cgToRear;
   const dir = u >= 0 ? 1 : -1;
+  const yawStart = s.yawRate;
+  // Donut: se inicia con el freno de mano (o ya yendo de lado) y se sostiene mientras el stick siga a tope hacia el giro y
+  // haya gas. Mantiene la vuelta y la velocidad: no se para ni recupera agarre a mitad.
+  const sideways = speed > 3 && (Math.abs(v) > 0.4 * Math.abs(u) || u < 1);
+  const sustain = Math.abs(steerIn) > 0.9 && steerIn * s.yawRate > 0 && throttle > 0.4 && sideways;
+  const kick = input.handbrake && Math.abs(steerIn) > 0.7 && speed > 3;
+  const spinD = p.donutYaw && (sustain || kick) ? clamp((11 - speed) / 3, 0, 1) : 0;
 
   // Volante: en agarre, el recorrido se ajusta a lo que el neumático puede dar a esa velocidad
   // (si no, un toque a 70 km/h provoca un trompo). Derrapando se abre todo para contravolantear.
   const beta = u > 2 ? Math.atan2(v, u) : 0;
-  const dfl = 1 + (p.downforce ?? 0) * Math.min(1.4, (speed / 40) ** 2);
+  const intoTurn = clamp(-Math.sign(beta) * steerIn, 0, 1);
+  const driftBoost = 1 + (p.driftGrip ?? 0) * clamp((Math.abs(beta) - 0.15) / 0.25, 0, 1) * clamp((intoTurn - 0.4) / 0.6, 0, 1);
+  const dfl = (1 + (p.downforce ?? 0) * Math.min(1.4, (speed / 40) ** 2)) * driftBoost;
   const gripLimit = Math.atan((L * p.muFront * dfl * G) / Math.max(speed * speed, 1)) + p.peakSlipFront;
   const drifting = clamp((Math.abs(beta) - 0.12) / 0.2, 0, 1);
   const calm = Math.min(p.maxSteer, gripLimit);
@@ -161,7 +175,7 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const loose = clamp(p.driftIntent !== undefined ? p.driftIntent * intent + slide : slide, 0, 1);
   // El gas solo le quita agarre al eje trasero a velocidad de derrape; girando despacio el coche sigue agarrado.
   const combined = 1 - (1 - combinedRaw) * (p.driftSpeed0 === undefined ? 1 : speedF * (0.15 + 0.85 * Math.sqrt(stickF)));
-  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * loose);
+  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * loose) * (1 - 0.5 * spinD);
   const latF = -dfl * p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
   const latR = -dfl * maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);
 
@@ -195,7 +209,7 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
       const wanted = side * clamp(along, 0, 1) ** 1.3 * power * speedF * p.driftAngle;
       const gain = clamp(intent * 4, 0, 1) * (1 - donut * 2);
       const pull = p.driftHold * (now - wanted) + (p.driftDamp ?? 0) * s.slipRate;
-      s.yawRate += clamp(pull, -9, 9) * dt * gain;
+      s.yawRate += clamp(pull, -(p.driftPull ?? 9), p.driftPull ?? 9) * dt * gain;
     }
   } else s.slipPrev = undefined;
 
@@ -204,7 +218,24 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   // Si empuja el stick hacia el giro con gas (o freno de mano) y va despacio, quiere un donut: no se frena.
   // A velocidad de curva el estabilizador sigue, para que el derrape se quede en ~35° y salga la curva.
   const push = Math.abs(steerIn) > 0.5 && steerIn * s.yawRate > 0 && (throttle > 0.4 || input.handbrake) ? clamp((15 - speed) / 6, 0, 1) : 0;
-  if (Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * (1 - push) * dt);
+  if (Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * (1 - Math.max(push, spinD)) * dt);
+  if (spinD > 0) {
+    // Círculo cerrado a velocidad constante y con el coche de lado: la velocidad gira con el morro, sin salirse.
+    const dirS = Math.sign(steerIn);
+    s.yawRate = approach(s.yawRate, dirS * (p.donutYaw ?? 0), 9 * spinD, dt);
+    const want = p.donutSpeed ?? 10;
+    const beta = 1.25; // ~70° de lado
+    const uT = want * Math.cos(beta);
+    const vT = -dirS * want * Math.sin(beta);
+    // Tira del coche hacia su círculo con un máximo de ~3 g: así no se para ni se escapa, pero sin saltos.
+    const du = uT - u, dv = vT - v, dist = Math.hypot(du, dv);
+    const step = Math.min(dist, 30 * spinD * dt);
+    if (dist > 1e-6 && (throttle > 0.4 || input.handbrake || Math.hypot(u, v) > want)) { u += (du / dist) * step; v += (dv / dist) * step; }
+  }
+
+  // La entrada y la salida del giro son graduales: el coche tiene peso y no salta de 0 a 2 rad/s en una décima.
+  // (solo frena el crecimiento del giro; contravolantear y enderezar siguen siendo inmediatos)
+  if (p.yawAccelMax && Math.abs(s.yawRate) > Math.abs(yawStart)) s.yawRate = yawStart + clamp(s.yawRate - yawStart, -p.yawAccelMax * dt, p.yawAccelMax * dt);
 
   // A baja velocidad las ecuaciones de deslizamiento oscilan: mezcla con giro cinemático.
   const low = 1 - clamp(speed / KINEMATIC_BELOW, 0, 1);

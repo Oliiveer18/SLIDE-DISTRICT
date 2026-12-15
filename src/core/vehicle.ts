@@ -152,7 +152,9 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
 
   // Estabilizador: solo actúa si el giro está aumentando un derrape ya excesivo.
   const slip = u > 1 ? Math.atan2(v, u) : 0;
-  if (Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * dt);
+  // Si el jugador empuja el stick hacia el giro con gas (o freno de mano) quiere dar la vuelta: no se frena.
+  const wantsSpin = Math.abs(steerIn) > 0.5 && steerIn * s.yawRate > 0 && (throttle > 0.4 || input.handbrake);
+  if (!wantsSpin && Math.abs(slip) > p.softSlipLimit && s.yawRate * slip < 0) s.yawRate *= Math.exp(-p.spinDamping * dt);
 
   // A baja velocidad las ecuaciones de deslizamiento oscilan: mezcla con giro cinemático.
   const low = 1 - clamp(speed / KINEMATIC_BELOW, 0, 1);

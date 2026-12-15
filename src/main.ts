@@ -18,7 +18,7 @@ const TEST_SECONDS = 600;
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean; version: Version; ortho: boolean; camera: number }
-const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false, camera: 0 };
+const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false, camera: 2 };
 const REPORTS = 'slide-district:informes';
 
 function loadSettings(): Settings {

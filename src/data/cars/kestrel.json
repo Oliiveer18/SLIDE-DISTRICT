@@ -27,5 +27,6 @@
   "dragCoeff": 0.9,
   "rollingResistance": 12,
   "driftGripLoss": 0.4,
-  "releaseAssist": 1.0
+  "releaseAssist": 1.0,
+  "slideScrub": 140
 }

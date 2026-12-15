@@ -35,6 +35,7 @@ export interface CarParams {
   spinDamping: number; // 1/s
   dragCoeff: number; // N/(m/s)²
   rollingResistance: number; // N/(m/s)
+  slideScrub?: number; // N/(m/s): el neumático arrastrado de lado frena; sin esto un derrape con gas a fondo acelera y abre la curva
 }
 
 export interface CarInput {
@@ -137,7 +138,8 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
 
   const cs = Math.cos(s.steer);
   const sn = Math.sin(s.steer);
-  const forceU = longR + longF * cs - latF * sn - p.dragCoeff * u * Math.abs(u) - p.rollingResistance * u;
+  const scrub = (p.slideScrub ?? 0) * u * clamp((Math.abs(Math.atan2(v, Math.max(u, 1))) - 0.1) / 0.5, 0, 1);
+  const forceU = longR + longF * cs - latF * sn - p.dragCoeff * u * Math.abs(u) - p.rollingResistance * u - scrub;
   const forceV = latR + latF * cs + longF * sn;
   const torque = p.cgToFront * (latF * cs + longF * sn) - p.cgToRear * latR;
 

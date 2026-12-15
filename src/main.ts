@@ -10,6 +10,7 @@ import { DriveStats, FrameStats, Heartbeat } from './game/telemetry';
 import { Input, type Scheme, SCHEMES } from './input/input';
 import { Rig } from './render/common/rig';
 import { CAMERA_NAMES, QUALITY, type Version, type View, VERSION_NAMES } from './render/view';
+import { Garage } from './ui/garage';
 import { Hud } from './ui/hud';
 
 declare const __VERSION__: string;
@@ -44,7 +45,10 @@ async function main(): Promise<void> {
   const view: View = version === 'b'
     ? new (await import('./render/b/view')).ViewB(canvas, track, rig)
     : new (await import('./render/a/view')).ViewA(canvas, track, rig);
-  const world = new World(track, kestrel as CarParams);
+  const garage = new Garage($('garage'), kestrel as CarParams, () => { world.params = garage.params(); refreshGarage(); });
+  const world = new World(track, garage.params());
+  const refreshGarage = () => { for (const e of document.querySelectorAll('.gc')) e.textContent = `${garage.save.credits.toLocaleString('es-ES')} pts`; };
+  refreshGarage();
 
   let done = 0;
   const progress = <T>(p: Promise<T>): Promise<T> => p.then((v) => { done++; $('progress').style.width = `${(done / 6) * 100}%`; return v; });
@@ -134,7 +138,7 @@ async function main(): Promise<void> {
   const lock = async () => {
     try { wakeLock = await (navigator as unknown as { wakeLock: { request(t: string): Promise<{ release(): Promise<void> }> } }).wakeLock.request('screen'); } catch { wakeLock = null; }
   };
-  function play(): void { state = 'play'; controls.clear(); previous = 0; show(); void lock(); }
+  function play(): void { world.params = garage.params(); state = 'play'; controls.clear(); previous = 0; show(); void lock(); }
   function pause(): void {
     state = 'pause';
     controls.clear();
@@ -143,6 +147,7 @@ async function main(): Promise<void> {
   }
   function resume(): void { $('report').hidden = true; play(); }
   function startTest(): void {
+    world.params = kestrel as CarParams; // la prueba de rendimiento siempre con el coche de serie
     testing = true;
     testTime = 0;
     testResult = null;
@@ -216,6 +221,8 @@ async function main(): Promise<void> {
   };
 
   $('play').onclick = () => play();
+  $('garageTitle').onclick = () => garage.open();
+  $('garagePause').onclick = () => garage.open();
   $('stress').onclick = () => startTest();
   $('stress2').onclick = () => startTest();
   $('pauseButton').onclick = () => pause();
@@ -288,7 +295,7 @@ async function main(): Promise<void> {
         // El derrape se nota en las manos: vibración fina que crece con el ángulo y grave con la velocidad.
         const slip = Math.abs(slipAngle(world.car)), speed = speedOf(world.car);
         if (slip > 0.17 && speed > 6) controls.rumble(0.12 + Math.min(0.35, slip * 0.4), 0.05 + Math.min(0.25, speed * 0.006), 90);
-        if (world.scorer.banked > lastBanked) { controls.rumble(0.7, 0.3, 110); navigator.vibrate?.(12); } // puntos cobrados
+        if (world.scorer.banked > lastBanked) { controls.rumble(0.7, 0.3, 110); navigator.vibrate?.(12); garage.earn(world.scorer.banked - lastBanked); refreshGarage(); } // puntos cobrados
         lastBanked = world.scorer.banked;
       }
     }

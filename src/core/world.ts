@@ -11,7 +11,7 @@ export class World {
   scorer = new DriftScorer();
   contact: ContactInfo = { impact: 0, x: 0, y: 0, nx: 0, ny: 0, slide: 0, clearance: 10 };
 
-  constructor(readonly track: Track, readonly params: CarParams) {
+  constructor(readonly track: Track, public params: CarParams) {
     this.car = this.spawn();
   }
 

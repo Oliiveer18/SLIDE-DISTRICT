@@ -31,6 +31,10 @@ export interface CarParams {
   counterAssist: number; // 0..1, ayuda de contravolante
   driftGripLoss: number; // agarre trasero que se pierde al mantener el gas derrapando (0..1)
   releaseAssist: number; // ayuda de contravolante con el stick suelto
+  driftIntent?: number; // cuánto suelta el eje trasero el gas con el stick girado (0..1)
+  driftAngle?: number; // rad: ángulo de derrape al máximo de gas y stick
+  driftDamp?: number; // amortiguación de ese empuje
+  driftHold?: number; // rad/s² por rad: cuánto empuja el coche hacia el ángulo que pide el conductor
   downforce?: number; // agarre lateral extra a alta velocidad: 1 + downforce·(v/40)²
   softSlipLimit: number; // rad, a partir de aquí se amortigua el giro
   spinDamping: number; // 1/s
@@ -56,6 +60,8 @@ export interface CarState {
   yawRate: number; // rad/s
   steer: number; // rad, ángulo real de las ruedas
   accelLong: number; // m/s², filtrada (transferencia de peso)
+  slipRate?: number; // rad/s, ángulo de deriva filtrado
+  slipPrev?: number;
 }
 
 export const NEUTRAL: CarInput = { steer: 0, throttle: 0, brake: 0, handbrake: false };
@@ -133,10 +139,16 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const alphaR = Math.atan2(v - p.cgToRear * s.yawRate, uRef);
   const used = maxR > 0 ? longR / maxR : 0;
   const combined = Math.sqrt(Math.max(0.05, 1 - p.throttleSlip * used * used));
-  // Histéresis arcade: ya derrapando, el gas mantiene suelto el tren trasero; al soltarlo, vuelve el agarre.
-  const sliding = u > 2 ? clamp((Math.abs(Math.atan2(v, u)) - 0.12) / 0.2, 0, 1) : 0;
+  // Derrape progresivo: el tren trasero suelta agarre de forma continua con (gas × stick × velocidad) y con el
+  // ángulo que ya lleva. Poco stick y poco gas = deslizamiento pequeño; más de los dos = más ángulo. Sin escalón.
+  const power = clamp((throttle - 0.2) / 0.6, 0, 1);
+  const speedF = clamp((speed - 7) / 10, 0, 1);
+  const intent = power * Math.pow(Math.abs(steerIn), 1.3) * speedF;
+  const betaAbs = u > 2 ? Math.abs(Math.atan2(v, u)) : 0;
   const hold = (p.idleDriftHold ?? 1) + (1 - (p.idleDriftHold ?? 1)) * clamp(Math.abs(steerIn) * 3, 0, 1);
-  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * hold * sliding * clamp((throttle - 0.35) / 0.4, 0, 1));
+  const slide = clamp((betaAbs - 0.04) / 0.4, 0, 1) * power * hold * (p.driftAngle ? 0.12 : 1);
+  const loose = clamp(p.driftIntent !== undefined ? p.driftIntent * intent + slide : slide, 0, 1);
+  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * loose);
   const latF = -dfl * p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
   const latR = -dfl * maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);
 
@@ -151,6 +163,25 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   u += (au + v * s.yawRate) * dt;
   v += (forceV / p.mass - u * s.yawRate) * dt;
   s.yawRate += (torque / p.inertia) * dt;
+
+  // El ángulo que pide el conductor (gas × stick × velocidad) es el que el coche busca: sube y baja sin escalones.
+  // Resorte hacia ese ángulo con amortiguación sobre la velocidad de cambio del ángulo, para que no oscile.
+  // Ya derrapando, empujar el stick hacia el giro pide más ángulo y contravolantear lo reduce.
+  const donut = Math.abs(steerIn) > 0.5 && steerIn * s.yawRate > 0 && (throttle > 0.4 || input.handbrake) ? clamp((18 - speed) / 7, 0, 1) : 0;
+  if (u > 4) {
+    const now = Math.atan2(v, u);
+    const rate = (now - (s.slipPrev ?? now)) / dt;
+    s.slipRate = (s.slipRate ?? 0) + (rate - (s.slipRate ?? 0)) * Math.min(1, dt * 30);
+    s.slipPrev = now;
+    if (p.driftAngle && p.driftHold && intent > 0.02 && donut < 0.5) {
+      const side = Math.abs(now) > 0.08 ? Math.sign(now) : -Math.sign(steerIn);
+      const along = -side * steerIn;
+      const wanted = side * clamp(along, 0, 1) ** 1.3 * power * speedF * p.driftAngle;
+      const gain = clamp(intent * 4, 0, 1) * (1 - donut * 2);
+      const pull = p.driftHold * (now - wanted) + (p.driftDamp ?? 0) * s.slipRate;
+      s.yawRate += clamp(pull, -9, 9) * dt * gain;
+    }
+  } else s.slipPrev = undefined;
 
   // Estabilizador: solo actúa si el giro está aumentando un derrape ya excesivo.
   const slip = u > 1 ? Math.atan2(v, u) : 0;

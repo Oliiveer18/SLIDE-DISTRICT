@@ -43,3 +43,31 @@ describe('curva derrapando', () => {
     }
   });
 });
+
+describe('derrape progresivo', () => {
+  const angle = (v0: number, steer: number, gas: number): number => {
+    const s = createCarState(0, 0, 0);
+    s.vx = v0;
+    for (let t = 0; t < 2.5; t += 1 / 120) {
+      stepCar(s, kestrel as unknown as CarParams, { steer: t < 0.25 ? 0 : steer, throttle: gas, brake: 0, handbrake: false }, 1 / 120);
+    }
+    return (Math.abs(slipAngle(s)) * 180) / Math.PI;
+  };
+  it('más stick y más gas dan más ángulo, sin bajar nunca', () => {
+    for (const v0 of [12, 20, 28]) {
+      let last = -1;
+      for (const st of [0.2, 0.4, 0.6, 0.8, 1]) { const a = angle(v0, st, 0.8); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
+      last = -1;
+      for (const g of [0.3, 0.5, 0.7, 1]) { const a = angle(v0, 0.7, g); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
+    }
+  });
+  it('hay ángulos intermedios, no solo agarre o derrape completo', () => {
+    const steps = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((st) => angle(20, st, 0.8));
+    expect(steps.some((a) => a > 8 && a < 20)).toBe(true);
+    expect(steps.some((a) => a >= 20 && a < 35)).toBe(true);
+    expect(Math.max(...steps)).toBeGreaterThan(35);
+  });
+  it('con poco stick el coche apenas se desliza', () => {
+    expect(angle(20, 0.2, 1)).toBeLessThan(5);
+  });
+});

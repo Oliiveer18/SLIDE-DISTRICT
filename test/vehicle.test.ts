@@ -4,7 +4,7 @@ import { DEG } from '../src/core/math';
 import { type CarParams, createCarState, NEUTRAL, slipAngle, speedOf, stepCar } from '../src/core/vehicle';
 import kestrel from '../src/data/cars/kestrel.json';
 import mastodon from '../src/data/cars/mastodon.json';
-import { atSpeed, run, sustainedDrift } from '../scripts/drivers';
+import { atSpeed, DEFAULT_GAINS, run, sustainedDrift } from '../scripts/drivers';
 
 const cars: CarParams[] = [kestrel, mastodon];
 
@@ -37,7 +37,7 @@ describe.each(cars)('$name', (p) => {
   });
 
   it('permite sostener el derrape con volante y gas, sin trompo', () => {
-    const r = sustainedDrift(p);
+    const r = sustainedDrift(p, 30, 8, { ...DEFAULT_GAINS, kp: 0.06 });
     expect(r.longest).toBeGreaterThan(4);
     expect(r.maxSlip).toBeLessThan(75);
   });

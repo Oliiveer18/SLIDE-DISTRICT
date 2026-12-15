@@ -4,8 +4,9 @@ import type { CarParams, CarState } from './vehicle';
 
 export const BODY_OFFSETS = [1.2, 0, -1.25] as const;
 export const BODY_RADIUS = 0.92;
-const RESTITUTION = 0.22;
-const WALL_FRICTION = 0.28;
+const RESTITUTION = 0.08; // la barrera absorbe: el coche no rebota hacia la pista
+const WALL_FRICTION = 0.12; // y deja deslizar: rozar no frena ni hace girar el coche
+const YAW_KICK = 0.4; // fracción del giro que provoca un golpe
 
 export interface ContactInfo {
   impact: number; // m/s de velocidad normal del golpe más fuerte (0 si no toca)
@@ -72,8 +73,8 @@ export function collide(car: CarState, p: CarParams, track: Track): ContactInfo 
     const jx = nx * jn + tx * jt, jy = ny * jn + ty * jt;
     car.vx += jx / p.mass;
     car.vy += jy / p.mass;
-    car.yawRate += (rx * jy - ry * jx) / p.inertia;
-    car.yawRate = Math.max(-4, Math.min(4, car.yawRate));
+    car.yawRate += ((rx * jy - ry * jx) / p.inertia) * YAW_KICK;
+    car.yawRate = Math.max(-3, Math.min(3, car.yawRate));
     if (-vn > info.impact) {
       Object.assign(info, { impact: -vn, x: cx - nx * BODY_RADIUS, y: cy - ny * BODY_RADIUS, nx, ny, slide: Math.abs(vt) });
     }

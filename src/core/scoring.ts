@@ -7,17 +7,17 @@
 import { clamp, DEG } from './math';
 
 export const SCORING = {
-  minSlip: 12 * DEG,
-  spinSlip: 100 * DEG,
-  minSpeed: 8, // m/s
+  minSlip: 10 * DEG,
+  spinSlip: 115 * DEG,
+  minSpeed: 6, // m/s
   cellSize: 4, // m
   cellMemory: 20, // s; una vuelta de circuito tarda más, un donut mucho menos
   freshness: [1, 0.25, 0],
-  grace: 1.2, // s sin derrapar antes de cobrar
-  transition: { minTime: 0.6, minPeak: 20 * DEG, minDistance: 10 },
-  metersPerStep: 60,
+  grace: 1.6, // s sin derrapar antes de cobrar
+  transition: { minTime: 0.45, minPeak: 16 * DEG, minDistance: 7 },
+  metersPerStep: 40,
   maxMultiplier: 8,
-  basePerSecond: 100,
+  basePerSecond: 140,
   nearDistance: 1.5, // m
 } as const;
 

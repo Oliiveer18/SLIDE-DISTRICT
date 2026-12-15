@@ -4,7 +4,7 @@ import { DriftScorer } from './scoring';
 import type { Track } from './track';
 import { type CarInput, type CarParams, type CarState, createCarState, slipAngle, speedOf, stepCar } from './vehicle';
 
-export const CRASH_SPEED = 3.2; // m/s normales: por encima se pierde lo no cobrado
+export const CRASH_SPEED = 9; // m/s normales (32 km/h de frente contra la barrera): rozar o tocar no rompe la cadena, solo un golpe fuerte
 
 export class World {
   car: CarState;

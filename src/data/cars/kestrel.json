@@ -10,8 +10,8 @@
   "muRear": 1.24,
   "peakSlipFront": 0.13,
   "peakSlipRear": 0.14,
-  "slideRatioFront": 0.86,
-  "slideRatioRear": 0.74,
+  "slideRatioFront": 1,
+  "slideRatioRear": 0.9,
   "engineForce": 11800,
   "topSpeed": 58,
   "brakeForce": 13000,
@@ -30,10 +30,11 @@
   "releaseAssist": 1.0,
   "slideScrub": 20,
   "idleDriftHold": 0.1,
-  "downforce": 1.2,
+  "downforce": 2.4,
   "driftIntent": 0.5,
   "driftAngle": 0.7,
   "driftHold": 18,
   "driftDamp": 4,
-  "driftDrive": 1.4
+  "driftDrive": 1.7,
+  "engineBrake": 3500
 }

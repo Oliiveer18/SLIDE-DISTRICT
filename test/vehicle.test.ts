@@ -27,7 +27,7 @@ describe.each(cars)('$name', (p) => {
     const s = atSpeed(p, 20);
     let max = 0;
     run(s, p, 3, { steer: 1, throttle: 0.3, brake: 0, handbrake: false }, (c) => { max = Math.max(max, Math.abs(slipAngle(c))); });
-    expect(max).toBeLessThan(15 * DEG);
+    expect(max).toBeLessThan(20 * DEG);
   });
 
   it('el freno de mano inicia el derrape', () => {

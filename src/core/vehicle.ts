@@ -32,6 +32,7 @@ export interface CarParams {
   driftGripLoss: number; // agarre trasero que se pierde al mantener el gas derrapando (0..1)
   releaseAssist: number; // ayuda de contravolante con el stick suelto
   driftIntent?: number; // cuánto suelta el eje trasero el gas con el stick girado (0..1)
+  engineBrake?: number; // N: al soltar el gas el coche frena solo, como un coche de verdad
   driftDrive?: number; // empuje extra con gas mientras va de lado: compensa lo que frena el neumático arrastrado
   driftAngle?: number; // rad: ángulo de derrape al máximo de gas y stick
   driftDamp?: number; // amortiguación de ese empuje
@@ -158,7 +159,8 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const scrub = (p.slideScrub ?? 0) * u * clamp((Math.abs(Math.atan2(v, Math.max(u, 1))) - 0.1) / 0.5, 0, 1);
   const sideSlip = u > 2 ? Math.abs(Math.atan2(v, u)) : 0;
   const driftPush = (p.driftDrive ?? 0) * throttle * Math.abs(latR) * Math.sin(Math.min(sideSlip, 1.0)) * clamp((1.2 - sideSlip) / 0.4, 0, 1) * (1 - 0.9 * clamp((Math.abs(steerIn) - 0.85) / 0.15, 0, 1)) * clamp(1 - u / (p.topSpeed * 0.85), 0, 1);
-  const forceU = longR + longF * cs - latF * sn - p.dragCoeff * u * Math.abs(u) - p.rollingResistance * u - scrub + driftPush;
+  const engineBraking = (p.engineBrake ?? 0) * clamp(1 - throttle / 0.15, 0, 1) * clamp(u / 3, -1, 1) * (1 + Math.min(1, Math.abs(u) / 40));
+  const forceU = longR + longF * cs - latF * sn - engineBraking - p.dragCoeff * u * Math.abs(u) - p.rollingResistance * u - scrub + driftPush;
   const forceV = latR + latF * cs + longF * sn;
   const torque = p.cgToFront * (latF * cs + longF * sn) - p.cgToRear * latR;
 

@@ -280,8 +280,23 @@ async function main(): Promise<void> {
   };
 
   let perfClock = 0;
+  // Se consultan una vez: buscar elementos y crear consultas de medios en cada fotograma es trabajo que sobra.
+  const touchEl = $('touch');
+  const touchButtons = [...touchEl.querySelectorAll<HTMLElement>('[data-role]')];
+  const knobEl = $('knob');
+  const knobThumb = knobEl.firstElementChild as HTMLElement;
+  const coarse = matchMedia('(pointer: coarse)');
+  // Pantallas de alta frecuencia (120/144 Hz): se dibuja a unos 60 fotogramas por segundo. Más no se nota tanto
+  // y el doble de trabajo calienta el móvil, que acaba bajando la velocidad. En pantallas de 60 Hz no hace nada.
+  let rawPrevious = 0, refresh = 16.7;
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
+    if (rawPrevious) {
+      const gap = now - rawPrevious;
+      if (gap > 2 && gap < 40) refresh += (gap - refresh) * 0.1;
+    }
+    rawPrevious = now;
+    if (previous && refresh < 9.5 && now - previous < 1000 / 60 - refresh / 2) return;
     const ms = previous ? now - previous : 0;
     previous = now;
     const dt = Math.min(0.1, ms / 1000);
@@ -326,15 +341,21 @@ async function main(): Promise<void> {
     }
     // Los botones de la prueba se apagan al pulsar pausa.
     if (testing && state === 'pause') { endTest(false); show(); }
-    for (const b of $('touch').querySelectorAll<HTMLElement>('[data-role]')) b.classList.toggle('held', controls.isHeld(b.dataset.role!));
+    for (const b of touchButtons) {
+      const held = controls.isHeld(b.dataset.role!);
+      if (b.classList.contains('held') !== held) b.classList.toggle('held', held);
+    }
     const knob = controls.knob();
-    $('knob').hidden = !knob;
+    if (!knob !== knobEl.hidden) knobEl.hidden = !knob;
     if (knob) {
-      $('knob').style.left = `${Math.max(90, knob.origin)}px`;
-      ($('knob').firstElementChild as HTMLElement).style.transform = `translateX(${Math.max(-60, Math.min(60, knob.x - knob.origin))}px)`;
+      const left = `${Math.max(90, knob.origin)}px`;
+      if (knobEl.style.left !== left) knobEl.style.left = left;
+      const shift = `translateX(${Math.max(-60, Math.min(60, knob.x - knob.origin))}px)`;
+      if (knobThumb.style.transform !== shift) knobThumb.style.transform = shift;
     }
     // Con mando o teclado los botones se ocultan, pero la capa sigue atenta: un toque los recupera.
-    $('touch').classList.toggle('ghost', controls.source !== 'tactil' || !matchMedia('(pointer: coarse)').matches);
+    const ghost = controls.source !== 'tactil' || !coarse.matches;
+    if (touchEl.classList.contains('ghost') !== ghost) touchEl.classList.toggle('ghost', ghost);
   };
 
   // Gancho para las capturas automáticas: ?captura detiene el bucle y permite avanzar el reloj a mano.

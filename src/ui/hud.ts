@@ -10,6 +10,8 @@ export class Hud {
   private lastBanked = 0;
   private lastMultiplier = 1;
   private lostFor = 0;
+  private lastWidth = '';
+  private readonly angleBar = document.getElementById('angleBar')!;
 
   private text(id: string, value: string): void {
     if (this.cache.get(id) === value) return;
@@ -45,6 +47,7 @@ export class Hud {
     this.lastMultiplier = scorer.multiplier;
     const degrees = speed > 2 ? Math.min(90, Math.round((Math.abs(slip) * 180) / Math.PI)) : 0;
     this.text('angleText', `${degrees}°`);
-    document.getElementById('angleBar')!.style.width = `${clamp(degrees / 70, 0, 1) * 100}%`;
+    const width = `${clamp(degrees / 70, 0, 1) * 100}%`;
+    if (width !== this.lastWidth) { this.lastWidth = width; this.angleBar.style.width = width; }
   }
 }

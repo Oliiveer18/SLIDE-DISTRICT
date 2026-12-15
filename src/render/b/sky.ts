@@ -59,7 +59,8 @@ export function createSky(shared: SharedUniforms): Mesh {
       varying vec3 vDir;
       void main() {
         vDir = position;
-        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+        // z = w: siempre al fondo. Se dibuja el último y solo donde no hay nada delante.
+        gl_Position = (projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0)).xyww;
       }`,
     fragmentShader: `
       uniform sampler2D uSkyline; uniform float uMirror;
@@ -85,10 +86,10 @@ export function createSky(shared: SharedUniforms): Mesh {
         }
         gl_FragColor = vec4(sky, 1.0);
       }`,
-    depthWrite: false, depthTest: false, side: BackSide,
+    depthWrite: false, depthTest: true, side: BackSide,
   }));
   mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
+  mesh.renderOrder = 3;
   mesh.userData.keepInMirror = true;
   return mesh;
 }

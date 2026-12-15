@@ -28,6 +28,11 @@ export class ViewA extends View {
     this.car = new SpriteCar(this.scene, textures, lamps);
     this.camera.rotation.x = -Math.PI / 2;
     this.resize();
+    // Precalentado: los efectos se compilan y suben sus texturas al cargar, no al primer derrape.
+    this.effects.warm(true);
+    this.renderer.initTexture(smoke);
+    this.renderer.compile(this.scene, this.camera);
+    this.effects.warm(false);
   }
 
   update({ car, input, contact, dt, time }: FrameData): void {

@@ -23,6 +23,10 @@ class Particles {
   private readonly alpha0: Float32Array;
   private readonly geometry = new InstancedBufferGeometry();
   alive = 0;
+  /** Hay algo que subir a la tarjeta gráfica; sin partículas vivas no se sube nada. */
+  private dirty = false;
+  private readonly attributes: BufferAttribute[] = [];
+  private readonly mesh: Mesh;
 
   constructor(scene: Scene, map: Texture, count: number, additive: boolean, order: number) {
     this.n = count;
@@ -39,9 +43,10 @@ class Particles {
       const a = new InstancedBufferAttribute(array, size);
       a.setUsage(DynamicDrawUsage);
       this.geometry.setAttribute(name, a);
+      this.attributes.push(a);
     }
     this.geometry.instanceCount = count;
-    const mesh = new Mesh(this.geometry, new ShaderMaterial({
+    const mesh = this.mesh = new Mesh(this.geometry, new ShaderMaterial({
       uniforms: { uMap: { value: map } },
       vertexShader: `
         attribute vec3 iPos; attribute vec4 iLook; attribute vec3 iColor;
@@ -66,22 +71,28 @@ class Particles {
     }));
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
+    mesh.visible = false; // sin partículas vivas no se dibuja
     scene.add(mesh);
   }
+
+  show(on: boolean): void { this.mesh.visible = on; }
 
   emit(x: number, y: number, h: number, vx: number, vy: number, rise: number, size: number, grow: number, life: number,
     alpha: number, r: number, g: number, b: number): void {
     const i = this.next;
     this.next = (this.next + 1) % this.n;
-    this.pos.set([x, h, -y], i * 3);
-    this.vel.set([vx, vy, rise, rand(-0.9, 0.9)], i * 4);
-    this.time.set([0, life, size, grow], i * 4);
-    this.look.set([size, rand(0, 6.28), 0, Math.floor(rand(0, 4))], i * 4);
-    this.color.set([r, g, b], i * 3);
+    const p = i * 3, q = i * 4;
+    this.pos[p] = x; this.pos[p + 1] = h; this.pos[p + 2] = -y;
+    this.vel[q] = vx; this.vel[q + 1] = vy; this.vel[q + 2] = rise; this.vel[q + 3] = rand(-0.9, 0.9);
+    this.time[q] = 0; this.time[q + 1] = life; this.time[q + 2] = size; this.time[q + 3] = grow;
+    this.look[q] = size; this.look[q + 1] = rand(0, 6.28); this.look[q + 2] = 0; this.look[q + 3] = Math.floor(rand(0, 4));
+    this.color[p] = r; this.color[p + 1] = g; this.color[p + 2] = b;
     this.alpha0[i] = alpha;
+    this.dirty = true;
   }
 
   update(dt: number, drag: number): void {
+    if (!this.dirty && this.alive === 0) return;
     const damp = Math.exp(-drag * dt);
     this.alive = 0;
     for (let i = 0; i < this.n; i++) {
@@ -107,7 +118,9 @@ class Particles {
       this.look[t + 1] = this.look[t + 1]! + this.vel[t + 3]! * dt;
       this.look[t + 2] = this.alpha0[i]! * Math.min(1, f * 9) * (1 - f) ** 1.4;
     }
-    for (const name of ['iPos', 'iLook', 'iColor']) this.geometry.getAttribute(name).needsUpdate = true;
+    for (const a of this.attributes) a.needsUpdate = true;
+    this.dirty = this.alive > 0;
+    this.mesh.visible = this.alive > 0;
   }
 }
 
@@ -119,15 +132,21 @@ class SkidMarks {
   private readonly data = new Float32Array(MARKS * 4 * 2); // lado (-1..1), alfa
   private readonly geometry = new BufferGeometry();
   private next = 0;
+  private count = 0;
+  private readonly mesh: Mesh;
+  private readonly positionAttribute: BufferAttribute;
+  private readonly dataAttribute: BufferAttribute;
   private readonly last: ({ x: number; y: number; a: number; lx: number; ly: number; rx: number; ry: number } | null)[] = [null, null, null, null];
 
   constructor(scene: Scene) {
     const index = new Uint16Array(MARKS * 6);
     for (let i = 0; i < MARKS; i++) index.set([0, 2, 1, 1, 2, 3].map((k) => i * 4 + k), i * 6);
     this.geometry.setIndex(new BufferAttribute(index, 1));
-    this.geometry.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
-    this.geometry.setAttribute('data', new BufferAttribute(this.data, 2).setUsage(DynamicDrawUsage));
-    const mesh = new Mesh(this.geometry, new ShaderMaterial({
+    this.positionAttribute = new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage);
+    this.dataAttribute = new BufferAttribute(this.data, 2).setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute('position', this.positionAttribute);
+    this.geometry.setAttribute('data', this.dataAttribute);
+    const mesh = this.mesh = new Mesh(this.geometry, new ShaderMaterial({
       vertexShader: `
         attribute vec2 data; varying vec2 vData;
         void main() { vData = data; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -142,8 +161,12 @@ class SkidMarks {
     }));
     mesh.frustumCulled = false;
     mesh.renderOrder = 2;
+    mesh.visible = false; // hasta que haya una marca no hay nada que dibujar
+    this.geometry.setDrawRange(0, 0);
     scene.add(mesh);
   }
+
+  show(on: boolean): void { this.mesh.visible = on; }
 
   add(wheel: number, x: number, y: number, alpha: number): void {
     const prev = this.last[wheel];
@@ -159,14 +182,20 @@ class SkidMarks {
     const lx = x + nx, ly = y + ny, rx = x - nx, ry = y - ny;
     const i = this.next;
     this.next = (this.next + 1) % MARKS;
-    this.pos.set([
-      fresh ? prev.x + nx : prev.lx, 0.009, -(fresh ? prev.y + ny : prev.ly),
-      fresh ? prev.x - nx : prev.rx, 0.009, -(fresh ? prev.y - ny : prev.ry),
-      lx, 0.009, -ly, rx, 0.009, -ry,
-    ], i * 12);
-    this.data.set([-1, prev.a, 1, prev.a, -1, alpha, 1, alpha], i * 8);
-    this.geometry.getAttribute('position').needsUpdate = true;
-    this.geometry.getAttribute('data').needsUpdate = true;
+    const o = i * 12, k8 = i * 8, P = this.pos;
+    P[o] = fresh ? prev.x + nx : prev.lx; P[o + 1] = 0.009; P[o + 2] = -(fresh ? prev.y + ny : prev.ly);
+    P[o + 3] = fresh ? prev.x - nx : prev.rx; P[o + 4] = 0.009; P[o + 5] = -(fresh ? prev.y - ny : prev.ry);
+    P[o + 6] = lx; P[o + 7] = 0.009; P[o + 8] = -ly;
+    P[o + 9] = rx; P[o + 10] = 0.009; P[o + 11] = -ry;
+    const D = this.data;
+    D[k8] = -1; D[k8 + 1] = prev.a; D[k8 + 2] = 1; D[k8 + 3] = prev.a; D[k8 + 4] = -1; D[k8 + 5] = alpha; D[k8 + 6] = 1; D[k8 + 7] = alpha;
+    // Solo se sube el trozo nuevo del búfer circular (antes, los 400 KB enteros cada vez).
+    if (this.count < MARKS) { this.count++; this.geometry.setDrawRange(0, this.count * 6); } // solo se dibuja lo ya escrito
+    this.mesh.visible = true;
+    this.positionAttribute.addUpdateRange(o, 12);
+    this.positionAttribute.needsUpdate = true;
+    this.dataAttribute.addUpdateRange(k8, 8);
+    this.dataAttribute.needsUpdate = true;
     this.last[wheel] = { x, y, a: alpha, lx, ly, rx, ry };
   }
 }
@@ -178,12 +207,18 @@ class Sparks {
   private readonly col = new Float32Array(SPARKS * 6);
   private readonly p = new Float32Array(SPARKS * 7); // x, y, h, vx, vy, vh, vida
   private readonly geometry = new BufferGeometry();
+  private readonly positionAttribute: BufferAttribute;
+  private readonly colorAttribute: BufferAttribute;
   private next = 0;
+  private active = false;
+  private readonly lines: LineSegments;
 
   constructor(scene: Scene) {
-    this.geometry.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
-    this.geometry.setAttribute('color', new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage));
-    const lines = new LineSegments(this.geometry, new ShaderMaterial({
+    this.positionAttribute = new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage);
+    this.colorAttribute = new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute('position', this.positionAttribute);
+    this.geometry.setAttribute('color', this.colorAttribute);
+    const lines = this.lines = new LineSegments(this.geometry, new ShaderMaterial({
       vertexShader: `attribute vec3 color; varying vec3 vC;
         void main() { vC = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`,
@@ -191,23 +226,32 @@ class Sparks {
     }));
     lines.frustumCulled = false;
     lines.renderOrder = 12;
+    lines.visible = false;
     scene.add(lines);
   }
+
+  show(on: boolean): void { this.lines.visible = on; }
 
   burst(x: number, y: number, nx: number, ny: number, count: number, speed: number): void {
     for (let k = 0; k < count; k++) {
       const a = Math.atan2(ny, nx) + rand(-1.3, 1.3);
       const v = speed * rand(0.35, 1.1);
-      this.p.set([x, y, rand(0.2, 0.6), Math.cos(a) * v, Math.sin(a) * v, rand(0, 3), rand(0.2, 0.5)], this.next * 7);
+      const o = this.next * 7, P = this.p;
+      P[o] = x; P[o + 1] = y; P[o + 2] = rand(0.2, 0.6); P[o + 3] = Math.cos(a) * v; P[o + 4] = Math.sin(a) * v;
+      P[o + 5] = rand(0, 3); P[o + 6] = rand(0.2, 0.5);
       this.next = (this.next + 1) % SPARKS;
+      this.active = true;
     }
   }
 
   update(dt: number): void {
+    if (!this.active) return;
+    let alive = 0;
     for (let i = 0; i < SPARKS; i++) {
       const o = i * 7;
       let life = this.p[o + 6]!;
       if (life <= 0) { this.col.fill(0, i * 6, i * 6 + 6); continue; }
+      alive++;
       life -= dt;
       this.p[o + 6] = life;
       this.p[o + 5] = this.p[o + 5]! - 9.8 * dt;
@@ -215,12 +259,16 @@ class Sparks {
       this.p[o + 1] = this.p[o + 1]! + this.p[o + 4]! * dt;
       this.p[o + 2] = Math.max(0.05, this.p[o + 2]! + this.p[o + 5]! * dt);
       const x = this.p[o]!, y = this.p[o + 1]!, h = this.p[o + 2]!;
-      this.pos.set([x, h, -y, x - this.p[o + 3]! * 0.035, h, -(y - this.p[o + 4]! * 0.035)], i * 6);
+      const k = i * 6, P = this.pos, C = this.col;
+      P[k] = x; P[k + 1] = h; P[k + 2] = -y;
+      P[k + 3] = x - this.p[o + 3]! * 0.035; P[k + 4] = h; P[k + 5] = -(y - this.p[o + 4]! * 0.035);
       const f = clamp(life * 3.5, 0, 1);
-      this.col.set([f, 0.72 * f, 0.3 * f, 0.6 * f, 0.18 * f, 0], i * 6);
+      C[k] = f; C[k + 1] = 0.72 * f; C[k + 2] = 0.3 * f; C[k + 3] = 0.6 * f; C[k + 4] = 0.18 * f; C[k + 5] = 0;
     }
-    this.geometry.getAttribute('position').needsUpdate = true;
-    this.geometry.getAttribute('color').needsUpdate = true;
+    this.positionAttribute.needsUpdate = true;
+    this.colorAttribute.needsUpdate = true;
+    this.active = alive > 0;
+    this.lines.visible = alive > 0; // el último fotograma con todo apagado sí se sube; después, nada
   }
 }
 
@@ -232,11 +280,17 @@ class Streaks {
   private readonly col = new Float32Array(STREAKS * 6);
   private readonly p = new Float32Array(STREAKS * 3); // x, y, vida
   private readonly geometry = new BufferGeometry();
+  private readonly positionAttribute: BufferAttribute;
+  private readonly colorAttribute: BufferAttribute;
+  private readonly lines: LineSegments;
+  private active = false;
 
   constructor(scene: Scene) {
-    this.geometry.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
-    this.geometry.setAttribute('color', new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage));
-    const lines = new LineSegments(this.geometry, new ShaderMaterial({
+    this.positionAttribute = new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage);
+    this.colorAttribute = new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute('position', this.positionAttribute);
+    this.geometry.setAttribute('color', this.colorAttribute);
+    const lines = this.lines = new LineSegments(this.geometry, new ShaderMaterial({
       vertexShader: `attribute vec3 color; varying vec3 vC;
         void main() { vC = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`,
@@ -244,12 +298,17 @@ class Streaks {
     }));
     lines.frustumCulled = false;
     lines.renderOrder = 25;
+    lines.visible = false;
     scene.add(lines);
   }
+
+  show(on: boolean): void { this.lines.visible = on; }
 
   update(car: CarState, view: { camX: number; camY: number; viewW: number; viewH: number }, dt: number): void {
     const speed = Math.hypot(car.vx, car.vy);
     const strength = clamp((speed - 17) / 17, 0, 1);
+    if (strength === 0 && !this.active) return; // sin velocidad ni trazos vivos, no hay nada que mover ni subir
+    let alive = 0;
     const dx = speed > 0.1 ? car.vx / speed : 1, dy = speed > 0.1 ? car.vy / speed : 0;
     for (let i = 0; i < STREAKS; i++) {
       const o = i * 3;
@@ -262,14 +321,18 @@ class Streaks {
         life = rand(0.5, 1);
       }
       this.p[o + 2] = Math.max(0, life);
+      if (life > 0) alive++;
       const x = this.p[o]!, y = this.p[o + 1]!;
       const length = 0.6 + speed * 0.05;
-      this.pos.set([x, 1.8, -y, x - dx * length, 1.8, -(y - dy * length)], i * 6);
+      const k = i * 6, P = this.pos, C = this.col;
+      P[k] = x; P[k + 1] = 1.8; P[k + 2] = -y; P[k + 3] = x - dx * length; P[k + 4] = 1.8; P[k + 5] = -(y - dy * length);
       const f = Math.sin(Math.PI * Math.max(0, life)) * strength * 0.3;
-      this.col.set([f * 0.75, f * 0.85, f, 0, 0, 0], i * 6);
+      C[k] = f * 0.75; C[k + 1] = f * 0.85; C[k + 2] = f; C[k + 3] = 0; C[k + 4] = 0; C[k + 5] = 0;
     }
-    this.geometry.getAttribute('position').needsUpdate = true;
-    this.geometry.getAttribute('color').needsUpdate = true;
+    this.positionAttribute.needsUpdate = true;
+    this.colorAttribute.needsUpdate = true;
+    this.active = alive > 0;
+    this.lines.visible = alive > 0;
   }
 }
 
@@ -283,6 +346,7 @@ export class Effects {
   private readonly sparks: Sparks;
   private readonly carry = [0, 0, 0, 0];
   private readonly lampColors: Color[];
+  private readonly light: [number, number, number] = [0, 0, 0];
   /** 1 = todo; 0 = sin humo (para comparar coste). */
   density = 1;
 
@@ -300,6 +364,14 @@ export class Effects {
     this.lampColors = lamps.map((l) => new Color().setStyle(l.color, NoColorSpace));
   }
 
+  /**
+   * Muestra o apaga todos los efectos a la vez. Se usa al cargar: con todo visible se compilan sus programas y se suben
+   * sus texturas, para que la primera nube de humo o la primera chispa no cause un tirón en mitad de la partida.
+   */
+  warm(on: boolean): void {
+    this.marks.show(on); this.smoke.show(on); this.spray.show(on); this.sparks.show(on); this.streaks.show(on);
+  }
+
   get particles(): number {
     return this.smoke.alive + this.spray.alive;
   }
@@ -315,7 +387,9 @@ export class Effects {
       const c = this.lampColors[i]!;
       r += c.r * k; g += c.g * k; b += c.b * k;
     }
-    return [Math.min(r, 0.95), Math.min(g, 0.9), Math.min(b, 0.92)];
+    const out = this.light;
+    out[0] = Math.min(r, 0.95); out[1] = Math.min(g, 0.9); out[2] = Math.min(b, 0.92);
+    return out;
   }
 
   update(car: CarState, input: CarInput, contact: ContactInfo, dt: number, view: { camX: number; camY: number; viewW: number; viewH: number }): void {
@@ -328,7 +402,8 @@ export class Effects {
     const braking = input.brake > 0.6 && u > 14 ? 0.3 : 0;
     const c = Math.cos(car.heading), s = Math.sin(car.heading);
 
-    WHEELS.forEach(([f, side], i) => {
+    for (let i = 0; i < WHEELS.length; i++) {
+      const [f, side] = WHEELS[i]!;
       const x = car.x + c * f - s * side, y = car.y + s * f + c * side;
       const rear = i >= 2;
       const amount = rear ? Math.max(drift, burnout, hand) : Math.max(drift * 0.45, braking);
@@ -350,7 +425,7 @@ export class Effects {
         this.spray.emit(x, y, 0.18, car.vx * 0.35 + rand(-2, 2), car.vy * 0.35 + rand(-2, 2), rand(0.2, 0.8),
           0.35, rand(0.7, 1.4), rand(0.25, 0.5), 0.5, r * 0.55, g * 0.7, b * 0.85);
       }
-    });
+    }
 
     if (contact.impact > 1.2) this.sparks.burst(contact.x, contact.y, contact.nx, contact.ny, Math.min(34, Math.round(contact.impact * 3)), 4 + contact.impact);
     else if (contact.clearance === 0 && contact.slide > 7 && Math.random() < dt * 40) {

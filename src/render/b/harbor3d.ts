@@ -75,13 +75,16 @@ const FRAGMENT = `
     // Los faros y los pilotos iluminan el decorado al pasar.
     float height = uMirror > 0.5 ? -vWorld.y : vWorld.y;
     vec2 rel = vWorld.xz - uCar;
-    float forward = dot(rel, uDir);
-    float side = abs(rel.x * uDir.y - rel.y * uDir.x);
-    float head = smoothstep(1.8, 3.5, forward) * smoothstep(17.0, 5.0, forward) * smoothstep(1.6 + forward * 0.3, 0.3, side)
-               * smoothstep(4.0, 0.6, height);
-    c += head * (c * vec3(1.3, 1.5, 1.9) + vec3(0.025, 0.032, 0.045));
-    float tail = smoothstep(4.5, 1.0, length(rel + uDir * 2.6)) * smoothstep(2.5, 0.3, height);
-    c += tail * (0.45 + 0.9 * uBrake) * (c * vec3(1.2, 0.1, 0.12) + vec3(0.07, 0.0, 0.008));
+    // Más allá de 18,4 m ni los faros ni los pilotos llegan: se evita todo el cálculo (mismo resultado).
+    if (dot(rel, rel) < 340.0) {
+      float forward = dot(rel, uDir);
+      float side = abs(rel.x * uDir.y - rel.y * uDir.x);
+      float head = smoothstep(1.8, 3.5, forward) * smoothstep(17.0, 5.0, forward) * smoothstep(1.6 + forward * 0.3, 0.3, side)
+                 * smoothstep(4.0, 0.6, height);
+      c += head * (c * vec3(1.3, 1.5, 1.9) + vec3(0.025, 0.032, 0.045));
+      float tail = smoothstep(4.5, 1.0, length(rel + uDir * 2.6)) * smoothstep(2.5, 0.3, height);
+      c += tail * (0.45 + 0.9 * uBrake) * (c * vec3(1.2, 0.1, 0.12) + vec3(0.07, 0.0, 0.008));
+    }
     gl_FragColor = vec4(fogged(c, vWorld), 1.0);
   }`;
 
@@ -99,21 +102,61 @@ export async function loadHarbor3d(url: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
+interface Section { kind: string; vertices: number; indices: number; position: number; uv?: number; color?: number; index: number; wide: boolean }
+
+/**
+ * Une las secciones del archivo en unas pocas mallas (tipo × zona): la imagen es idéntica,
+ * pero cada llamada de dibujo que se ahorra son dos menos por fotograma (escena y reflejo).
+ * Quedan zonas, no una sola malla, para que lo que está fuera de cámara siga descartándose.
+ */
 export function buildGeometry(buffer: ArrayBuffer, base: Texture, shared: SharedUniforms): Group {
   const group = new Group();
   const colored = envMaterial(shared);
   const textured = envMaterial(shared, base);
-  for (const s of data.sections as { kind: string; vertices: number; indices: number; position: number; uv?: number; color?: number; index: number; wide: boolean }[]) {
+  const sections = data.sections as Section[];
+  const zoneOf = (s: Section): string => {
+    const p = new Int16Array(buffer, s.position, s.vertices * 4);
+    let x = 0, z = 0;
+    for (let i = 0; i < s.vertices; i++) { x += p[i * 4]!; z += p[i * 4 + 2]!; }
+    x = (x / s.vertices) * data.unit;
+    z = (z / s.vertices) * data.unit;
+    return `${s.kind}:${x < -21 ? 0 : x < 21 ? 1 : 2}:${z < 4 ? 0 : 1}`;
+  };
+  const zones = new Map<string, Section[]>();
+  for (const s of sections) {
+    const key = zoneOf(s);
+    const list = zones.get(key);
+    if (list) list.push(s); else zones.set(key, [s]);
+  }
+  for (const list of zones.values()) {
+    const first = list[0]!;
+    const hasUv = first.uv !== undefined;
+    let vertices = 0, indices = 0;
+    for (const s of list) { vertices += s.vertices; indices += s.indices; }
+    const position = new Int16Array(vertices * 4);
+    const uv = hasUv ? new Uint16Array(vertices * 2) : null;
+    const color = hasUv ? null : new Uint8Array(vertices * 4);
+    const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+    let v = 0, n = 0;
+    for (const s of list) {
+      position.set(new Int16Array(buffer, s.position, s.vertices * 4), v * 4);
+      if (uv) uv.set(new Uint16Array(buffer, s.uv!, s.vertices * 2), v * 2);
+      if (color) color.set(new Uint8Array(buffer, s.color!, s.vertices * 4), v * 4);
+      const source = s.wide ? new Uint32Array(buffer, s.index, s.indices) : new Uint16Array(buffer, s.index, s.indices);
+      for (let i = 0; i < s.indices; i++) index[n + i] = source[i]! + v;
+      v += s.vertices;
+      n += s.indices;
+    }
     const g = new BufferGeometry();
-    const interleaved = new InterleavedBuffer(new Int16Array(buffer, s.position, s.vertices * 4), 4);
-    g.setAttribute('position', new InterleavedBufferAttribute(interleaved, 3, 0));
-    if (s.uv !== undefined) g.setAttribute('uv', new BufferAttribute(new Uint16Array(buffer, s.uv, s.vertices * 2), 2, true));
-    if (s.color !== undefined) g.setAttribute('color', new BufferAttribute(new Uint8Array(buffer, s.color, s.vertices * 4), 4, true));
-    const index = s.wide ? new Uint32Array(buffer, s.index, s.indices) : new Uint16Array(buffer, s.index, s.indices);
+    g.setAttribute('position', new InterleavedBufferAttribute(new InterleavedBuffer(position, 4), 3, 0));
+    if (uv) g.setAttribute('uv', new BufferAttribute(uv, 2, true));
+    if (color) g.setAttribute('color', new BufferAttribute(color, 4, true));
     g.setIndex(new BufferAttribute(index, 1));
     g.computeBoundingSphere();
-    const mesh = new Mesh(g, s.uv !== undefined ? textured : colored);
+    const mesh = new Mesh(g, hasUv ? textured : colored);
     mesh.scale.setScalar(data.unit);
+    mesh.matrixAutoUpdate = false; // no se mueve nunca
+    mesh.updateMatrix();
     group.add(mesh);
   }
   return group;

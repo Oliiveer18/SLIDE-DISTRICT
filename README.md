@@ -48,3 +48,18 @@ renderizar; no se distribuye la fuente.
 | `src/render/a`, `src/render/b` | Las dos implementaciones visuales. |
 | `src/input`, `src/ui`, `src/game` | Controles, interfaz y mediciones. |
 | `test` | Pruebas del núcleo y del medidor. |
+
+
+## Rendimiento (15 dic 2026)
+
+Optimizaciones sin cambio visual (se comprobó comparando capturas de la misma secuencia antes y después):
+
+- Puerto 3D: las 71 secciones se unen al cargar en ~18 mallas (tipo × zona).
+- Coche: las ruedas se unen por material (28 → 7 mallas) con un índice de rueda por vértice; el resto del coche, por material (48 → 22 mallas en total).
+- Reflejo, sombra y escena comparten esas mallas: llamadas de dibujo en la cámara de persecución, de 151 → 71 (escena) y 138 → 60 (reflejo).
+- Efectos: sin asignaciones por fotograma, subida parcial de las marcas de goma, y no se dibuja ni sube nada si no hay humo, chispas o marcas.
+- Orden de dibujo: puerto y coche, luego suelo y mar, y el cielo al final solo donde no hay nada delante.
+- Precalentado de los efectos al cargar (sin tirón al primer derrape), cálculo de farolas una sola vez por fotograma, sin consultas al DOM por fotograma.
+- Pantallas de 120/144 Hz: se limita a ~60 fotogramas por segundo (en 60 Hz no hace nada).
+
+Medido solo en ordenador sin GPU: sirve para comparar antes y después, no para predecir fotogramas por segundo en un iPhone.

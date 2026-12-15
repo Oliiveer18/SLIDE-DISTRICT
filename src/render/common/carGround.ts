@@ -13,9 +13,18 @@ export const flat = (w: number, h: number, material: MeshBasicMaterial): Mesh =>
 
 export interface RankedLamp { l: Lamp; w: number }
 
-/** Farolas ordenadas por lo que iluminan al coche. */
-export const rankLamps = (lamps: Lamp[], x: number, y: number): RankedLamp[] =>
-  lamps.map((l) => ({ l, w: l.power / (16 + (l.x - x) ** 2 + (l.y - y) ** 2) })).sort((a, b) => b.w - a.w);
+let cached: { lamps: Lamp[]; x: number; y: number; ranked: RankedLamp[] } | null = null;
+
+/**
+ * Farolas ordenadas por lo que iluminan al coche. El coche, la cámara y la sombra lo piden en el mismo fotograma
+ * con la misma posición: se calcula una vez y se reutiliza (el resultado es el mismo array ordenado).
+ */
+export const rankLamps = (lamps: Lamp[], x: number, y: number): RankedLamp[] => {
+  if (cached && cached.lamps === lamps && cached.x === x && cached.y === y) return cached.ranked;
+  const ranked = lamps.map((l) => ({ l, w: l.power / (16 + (l.x - x) ** 2 + (l.y - y) ** 2) })).sort((a, b) => b.w - a.w);
+  cached = { lamps, x, y, ranked };
+  return ranked;
+};
 
 export class CarGround {
   private readonly tailGlow: Mesh;

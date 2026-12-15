@@ -1,7 +1,7 @@
 /** Versión B: mundo en tres dimensiones con cámara elevada e inclinada. */
 import {
   Color, DirectionalLight, Group, LinearFilter, Mesh, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
-  ShadowMaterial, type Texture, TextureLoader, Vector2, WebGLRenderTarget,
+  ShadowMaterial, type Object3D, type Texture, TextureLoader, Vector2, WebGLRenderTarget,
 } from 'three';
 import { clamp } from '../../core/math';
 import { bodyVelocity, slipAngle } from '../../core/vehicle';
@@ -39,6 +39,8 @@ export class ViewB extends View {
   private sun!: DirectionalLight;
   private shadowFloor!: Mesh;
   private roll = 0;
+  private readonly background = new Color();
+  private readonly hidden: (Object3D | boolean)[] = [];
   private readonly clear = new Color(0.018, 0.03, 0.055);
   ortho = false;
   /** Índice en CAMERAS. */
@@ -66,7 +68,11 @@ export class ViewB extends View {
     this.scene.add(this.world, createHalos(this.track.data, this.shared));
     this.target = new WebGLRenderTarget(2, 2, { depthBuffer: true });
     this.reflection.uReflection.value = this.target.texture;
-    createGround(this.scene, this.track.data, base, mask, this.shared, this.reflection);
+    // Orden de dibujo: primero lo que tapa (puerto y coche), luego el suelo y el mar, y al final el cielo.
+    // Así la tarjeta gráfica descarta de entrada los píxeles ya tapados en vez de calcular su sombreado caro.
+    const ground = createGround(this.scene, this.track.data, base, mask, this.shared, this.reflection);
+    ground[0]!.renderOrder = ground[1]!.renderOrder = 1;
+    ground[2]!.renderOrder = ground[3]!.renderOrder = 2;
     this.sky = createSky(this.shared);
     this.scene.add(this.sky);
     const wet = new WetMap(mask.image as HTMLImageElement, this.track.data.bounds);
@@ -88,6 +94,11 @@ export class ViewB extends View {
     this.shadowFloor.renderOrder = 3;
     this.scene.add(this.sun, this.sun.target, this.shadowFloor);
     this.resize();
+    // Precalentado: compila los programas de los efectos y sube sus texturas ahora, no la primera vez que se usan.
+    this.effects.warm(true);
+    this.renderer.initTexture(smoke);
+    this.renderer.compile(this.scene, this.perspective);
+    this.effects.warm(false);
   }
 
   override resize(): void {
@@ -188,14 +199,15 @@ export class ViewB extends View {
     const r = this.renderer;
     r.info.reset();
     // Pasada 1: el mundo del revés, a media resolución, para el asfalto mojado.
-    const background = r.getClearColor(new Color());
+    const background = r.getClearColor(this.background);
     this.shared.uMirror.value = 1;
     this.world.scale.y = -1;
-    const visible: [{ visible: boolean }, boolean][] = [];
+    const visible = this.hidden;
+    visible.length = 0;
     for (const o of this.scene.children) {
       // El sol sigue presente: si cambiara el número de luces entre pasadas, se reharían los programas.
       if (o === this.world || o === this.sun || o === this.sky || (o.type === 'Mesh' && (o as Mesh).renderOrder === 9)) continue;
-      visible.push([o, o.visible]);
+      visible.push(o, o.visible);
       o.visible = false;
     }
     r.shadowMap.autoUpdate = false;
@@ -204,7 +216,7 @@ export class ViewB extends View {
     r.render(this.scene, this.camera);
     r.setRenderTarget(null);
     r.setClearColor(background, 1);
-    for (const [o, v] of visible) o.visible = v;
+    for (let i = 0; i < visible.length; i += 2) (visible[i] as Object3D).visible = visible[i + 1] as boolean;
     this.world.scale.y = 1;
     this.shared.uMirror.value = 0;
     r.shadowMap.autoUpdate = true;

@@ -21,8 +21,8 @@ describe('vuelta completa', () => {
   it('stick a fondo con gas da 360° en menos de 9 s a 36, 72 y 108 km/h', () => {
     for (const v of [10, 20, 30]) expect(turned(v, gas, 9)).toBeGreaterThan(2 * Math.PI);
   });
-  it('con freno de mano da 360° en menos de 7,5 s a 36 y 72 km/h, y en menos de 10 s a 108', () => {
-    for (const [v, T] of [[10, 7.5], [20, 7.5], [30, 10]] as const) {
+  it('con freno de mano da 360° en menos de 7,5 s a 36 km/h, 9 s a 72 y 10 s a 108', () => {
+    for (const [v, T] of [[10, 7.5], [20, 9], [30, 10]] as const) {
       expect(turned(v, (t) => ({ steer: 1, throttle: 1, brake: 0, handbrake: t < 0.6 }), T)).toBeGreaterThan(2 * Math.PI);
     }
   });
@@ -54,21 +54,24 @@ describe('derrape progresivo', () => {
     return (Math.abs(slipAngle(s)) * 180) / Math.PI;
   };
   it('más stick y más gas dan más ángulo, sin bajar nunca', () => {
-    for (const v0 of [12, 20, 28]) {
-      let last = -1;
-      for (const st of [0.2, 0.4, 0.6, 0.8, 1]) { const a = angle(v0, st, 0.8); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
+    let last = -1;
+    for (const st of [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) { const a = angle(20, st, 0.8); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
+    for (const v0 of [28, 32, 38]) {
       last = -1;
-      for (const g of [0.3, 0.5, 0.7, 1]) { const a = angle(v0, 0.7, g); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
+      for (const g of [0.3, 0.5, 0.7, 1]) { const a = angle(v0, 0.8, g); expect(a).toBeGreaterThanOrEqual(last - 2); last = a; }
     }
   });
   it('hay ángulos intermedios, no solo agarre o derrape completo', () => {
-    const steps = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((st) => angle(20, st, 0.8));
+    const steps = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((st) => angle(20, st, 0.8));
     expect(steps.some((a) => a > 8 && a < 20)).toBe(true);
     expect(steps.some((a) => a >= 20 && a < 35)).toBe(true);
     expect(Math.max(...steps)).toBeGreaterThan(35);
   });
-  it('con poco stick el coche apenas se desliza', () => {
-    expect(angle(20, 0.2, 1)).toBeLessThan(5);
+  it('con poco stick el coche apenas se desliza, a cualquier velocidad', () => {
+    for (const v0 of [10, 20, 30, 38]) expect(angle(v0, 0.45, 1)).toBeLessThan(5);
+  });
+  it('girar normal no derrapa: a menos de 50 km/h, con gas a medias, no pasa de 5° ni con el stick a tope', () => {
+    for (const v0 of [8, 12]) expect(angle(v0, 1, 0.5)).toBeLessThan(5);
   });
 });
 

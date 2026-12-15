@@ -36,5 +36,8 @@
   "driftHold": 18,
   "driftDamp": 4,
   "driftDrive": 1.7,
-  "engineBrake": 3500
+  "engineBrake": 3500,
+  "driftSpeed0": 18,
+  "driftSpeed1": 32,
+  "driftStick0": 0.5
 }

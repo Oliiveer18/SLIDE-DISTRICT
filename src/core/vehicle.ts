@@ -33,6 +33,9 @@ export interface CarParams {
   releaseAssist: number; // ayuda de contravolante con el stick suelto
   driftIntent?: number; // cuánto suelta el eje trasero el gas con el stick girado (0..1)
   engineBrake?: number; // N: al soltar el gas el coche frena solo, como un coche de verdad
+  driftSpeed0?: number; // m/s: por debajo, girar nunca derrapa
+  driftSpeed1?: number; // m/s: a partir de aquí el derrape llega al máximo
+  driftStick0?: number; // 0..1: stick mínimo para que empiece el derrape
   driftDrive?: number; // empuje extra con gas mientras va de lado: compensa lo que frena el neumático arrastrado
   driftAngle?: number; // rad: ángulo de derrape al máximo de gas y stick
   driftDamp?: number; // amortiguación de ese empuje
@@ -140,16 +143,24 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const alphaF = Math.atan2(v + p.cgToFront * s.yawRate, uRef) - s.steer * dir;
   const alphaR = Math.atan2(v - p.cgToRear * s.yawRate, uRef);
   const used = maxR > 0 ? longR / maxR : 0;
-  const combined = Math.sqrt(Math.max(0.05, 1 - p.throttleSlip * used * used));
+  const combinedRaw = Math.sqrt(Math.max(0.05, 1 - p.throttleSlip * used * used));
   // Derrape progresivo: el tren trasero suelta agarre de forma continua con (gas × stick × velocidad) y con el
   // ángulo que ya lleva. Poco stick y poco gas = deslizamiento pequeño; más de los dos = más ángulo. Sin escalón.
   const power = clamp((throttle - 0.2) / 0.6, 0, 1);
-  const speedF = clamp((speed - 7) / 10, 0, 1);
-  const intent = power * Math.pow(Math.abs(steerIn), 1.3) * speedF;
+  // Girar normal no derrapa: hace falta ir rápido Y mover el stick bastante. Con el stick a menos de ~45% o por debajo
+  // de ~50 km/h el coche sigue agarrado; el freno de mano lo provoca a cualquier velocidad.
+  const speedGate = clamp((speed - (p.driftSpeed0 ?? 7)) / ((p.driftSpeed1 ?? 17) - (p.driftSpeed0 ?? 7)), 0, 1);
+  // Ya derrapando, el derrape sigue hasta ir despacio (~30 km/h): no se acaba solo a mitad de curva.
+  const slideNow = u > 2 ? clamp((Math.abs(Math.atan2(v, u)) - 0.15) / 0.3, 0, 1) : 0;
+  const speedF = p.driftSpeed0 === undefined ? speedGate : Math.max(speedGate, slideNow * clamp((speed - 6) / 4, 0, 1));
+  const stickF = clamp((Math.abs(steerIn) - (p.driftStick0 ?? 0)) / (1 - (p.driftStick0 ?? 0)), 0, 1);
+  const intent = power * Math.pow(stickF, 1.2) * speedF;
   const betaAbs = u > 2 ? Math.abs(Math.atan2(v, u)) : 0;
   const hold = (p.idleDriftHold ?? 1) + (1 - (p.idleDriftHold ?? 1)) * clamp(Math.abs(steerIn) * 3, 0, 1);
   const slide = clamp((betaAbs - 0.04) / 0.4, 0, 1) * power * hold * (p.driftAngle ? 0.12 : 1);
   const loose = clamp(p.driftIntent !== undefined ? p.driftIntent * intent + slide : slide, 0, 1);
+  // El gas solo le quita agarre al eje trasero a velocidad de derrape; girando despacio el coche sigue agarrado.
+  const combined = 1 - (1 - combinedRaw) * (p.driftSpeed0 === undefined ? 1 : speedF * (0.15 + 0.85 * Math.sqrt(stickF)));
   const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * loose);
   const latF = -dfl * p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
   const latR = -dfl * maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);

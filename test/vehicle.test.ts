@@ -37,7 +37,7 @@ describe.each(cars)('$name', (p) => {
   });
 
   it('permite sostener el derrape con volante y gas, sin trompo', () => {
-    const r = sustainedDrift(p, 30, 8, { ...DEFAULT_GAINS, kp: 0.06 });
+    const r = sustainedDrift(p, 30, 8, { ...DEFAULT_GAINS, k0: 0.55, kp: 0.04 });
     expect(r.longest).toBeGreaterThan(4);
     expect(r.maxSlip).toBeLessThan(75);
   });

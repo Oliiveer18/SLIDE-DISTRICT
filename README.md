@@ -8,7 +8,7 @@ implementaciones visuales sobre la misma simulación:
 | | Versión | Cómo dibuja |
 | --- | --- | --- |
 | `?v=a` | 2D HD cenital | Puerto pre-renderizado y coche de sprites iluminado con mapa de normales |
-| `?v=b` | 3D inclinada | Puerto en 3D con luz cocida, coche 3D, reflejo en el asfalto, cámara en perspectiva u ortográfica |
+| `?v=b` | 3D inclinada | Puerto en 3D con luz cocida, coche 3D, reflejo en el asfalto, tres cámaras (aérea, persecución alta y persecución baja), cielo con horizonte |
 
 Sin probar todavía en un iPhone real. Sin sonido (previsto para la Fase 2).
 

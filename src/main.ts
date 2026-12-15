@@ -13,9 +13,11 @@ import { CAMERA_NAMES, QUALITY, type Version, type View, VERSION_NAMES } from '.
 import { Hud } from './ui/hud';
 
 declare const __VERSION__: string;
+const BUILD_STAMP = __VERSION__;
 
 const TEST_SECONDS = 600;
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+$('build').textContent = `compilación ${BUILD_STAMP}`;
 
 interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean; version: Version; ortho: boolean; camera: number }
 const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false, camera: 2 };

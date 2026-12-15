@@ -76,7 +76,17 @@ async function main(): Promise<void> {
   const controls = new Input($('touch'), {
     pause: () => (state === 'play' ? pause() : state === 'pause' ? resume() : undefined),
     reset: () => { world.recover(); drive.resets++; },
+    padConnected: (name) => toast(`Mando conectado · ${name.replace(/\s*\(.*$/, '').slice(0, 40)}`),
   });
+  let lastBanked = 0;
+  let toastTimer = 0;
+  function toast(text: string): void {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => el.classList.remove('on'), 2200);
+  }
 
   const applySettings = () => {
     controls.scheme = settings.scheme;
@@ -268,9 +278,19 @@ async function main(): Promise<void> {
       }
       if (impact > 2) {
         rig.kick(Math.min(0.6, impact * 0.05));
-        if (driving) navigator.vibrate?.(30);
+        if (driving) {
+          navigator.vibrate?.(30);
+          controls.rumble(Math.min(1, 0.3 + impact * 0.04), Math.min(1, 0.4 + impact * 0.06), 140); // golpe: grave y seco
+        }
       }
       simulated = steps * FIXED_DT;
+      if (driving && !testing) {
+        // El derrape se nota en las manos: vibración fina que crece con el ángulo y grave con la velocidad.
+        const slip = Math.abs(slipAngle(world.car)), speed = speedOf(world.car);
+        if (slip > 0.17 && speed > 6) controls.rumble(0.12 + Math.min(0.35, slip * 0.4), 0.05 + Math.min(0.25, speed * 0.006), 90);
+        if (world.scorer.banked > lastBanked) { controls.rumble(0.7, 0.3, 110); navigator.vibrate?.(12); } // puntos cobrados
+        lastBanked = world.scorer.banked;
+      }
     }
     const car = world.car;
     rig.follow(car.x, car.y, car.vx, car.vy, track.data.bounds, dt, window.innerWidth / Math.max(1, window.innerHeight));

@@ -117,8 +117,8 @@ def grid_face(v, step):
 
 
 def classify(n, over):
-    if n[2] < -0.5 or n[1] > 0.7:
-        return None  # hacia abajo o hacia el norte: la cámara nunca las ve
+    if n[2] < -0.5:
+        return None  # hacia abajo: ninguna cámara las ve (las de persecución sí ven los costados al norte)
     if over:
         return "over"
     return "top" if n[2] > 0.75 else "side"

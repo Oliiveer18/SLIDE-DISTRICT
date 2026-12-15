@@ -8,6 +8,7 @@ import { bodyVelocity, slipAngle } from '../../core/vehicle';
 import { rankLamps } from '../common/carGround';
 import { Effects } from '../common/effects';
 import { createEnvironment } from '../common/env';
+import { createSky } from './sky';
 import { type FrameData, loadRaw, View, WetMap } from '../view';
 import { CarView } from './car';
 import { buildGeometry, createGround, createHalos, loadHarbor3d, type SharedUniforms, sharedUniforms } from './harbor3d';
@@ -15,8 +16,18 @@ import { buildGeometry, createGround, createHalos, loadHarbor3d, type SharedUnif
 const TILT = (24 * Math.PI) / 180; // desde la vertical
 const FOV = 22;                    // campo vertical: distorsión baja, paralaje suficiente
 
+/**
+ * Cámaras de la versión B. 0 = aérea inclinada (la original); 1 y 2 persiguen al coche.
+ * back/up: metros detrás y por encima del coche; ahead/lift: punto al que mira (delante y arriba del coche).
+ */
+export const CAMERAS = [
+  { name: 'aérea' },
+  { name: 'persecución alta', back: 11.5, up: 6.2, ahead: 6, lift: 0.4, fov: 42, widen: 6 },
+  { name: 'persecución baja', back: 7.6, up: 2.9, ahead: 4.5, lift: 0.9, fov: 52, widen: 9 },
+] as const;
+
 export class ViewB extends View {
-  private readonly perspective = new PerspectiveCamera(FOV, 2, 8, 220);
+  private readonly perspective = new PerspectiveCamera(FOV, 2, 8, 500);
   private readonly orthographic = new OrthographicCamera(-20, 20, 10, -10, 1, 220);
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective;
   private readonly world = new Group(); // lo que se refleja
@@ -30,6 +41,11 @@ export class ViewB extends View {
   private roll = 0;
   private readonly clear = new Color(0.018, 0.03, 0.055);
   ortho = false;
+  /** Índice en CAMERAS. */
+  camMode = 0;
+  private chaseYaw = 0;
+  private chaseStarted = false;
+  private sky!: Mesh;
 
   async load(progress: <T>(p: Promise<T>) => Promise<T>): Promise<void> {
     const asset = './assets/';
@@ -51,6 +67,8 @@ export class ViewB extends View {
     this.target = new WebGLRenderTarget(2, 2, { depthBuffer: true });
     this.reflection.uReflection.value = this.target.texture;
     createGround(this.scene, this.track.data, base, mask, this.shared, this.reflection);
+    this.sky = createSky(this.shared);
+    this.scene.add(this.sky);
     const wet = new WetMap(mask.image as HTMLImageElement, this.track.data.bounds);
     this.effects = new Effects(this.scene, smoke, lamps, wet, 8);
 
@@ -98,23 +116,32 @@ export class ViewB extends View {
     this.roll += (lean - this.roll) * (1 - Math.exp(-dt * 3));
 
     const aspect = rig.viewW / rig.viewH;
-    const x = rig.camX + rig.shakeX, z = -rig.camY + rig.shakeY;
-    const distance = (rig.viewH * Math.cos(TILT)) / (2 * Math.tan((FOV * Math.PI) / 360));
-    if (this.ortho) {
-      const c = this.orthographic;
-      c.right = rig.viewW / 2;
-      c.left = -c.right;
-      c.top = (rig.viewH * Math.cos(TILT)) / 2;
-      c.bottom = -c.top;
-      this.camera = c;
+    const mode = CAMERAS[this.camMode] ?? CAMERAS[0];
+    if (!('back' in mode)) {
+      this.effects.streakView = null;
+      this.sky.visible = false;
+      const x = rig.camX + rig.shakeX, z = -rig.camY + rig.shakeY;
+      const distance = (rig.viewH * Math.cos(TILT)) / (2 * Math.tan((FOV * Math.PI) / 360));
+      if (this.ortho) {
+        const c = this.orthographic;
+        c.right = rig.viewW / 2;
+        c.left = -c.right;
+        c.top = (rig.viewH * Math.cos(TILT)) / 2;
+        c.bottom = -c.top;
+        this.camera = c;
+      } else {
+        this.perspective.fov = FOV;
+        this.perspective.near = 8;
+        this.perspective.aspect = aspect;
+        this.camera = this.perspective;
+      }
+      this.camera.position.set(x, distance * Math.cos(TILT), z + distance * Math.sin(TILT));
+      this.camera.lookAt(x, 0, z);
+      this.camera.rotateZ(this.roll);
+      this.camera.updateProjectionMatrix();
     } else {
-      this.perspective.aspect = aspect;
-      this.camera = this.perspective;
+      this.chaseCamera(mode, car, aspect, dt);
     }
-    this.camera.position.set(x, distance * Math.cos(TILT), z + distance * Math.sin(TILT));
-    this.camera.lookAt(x, 0, z);
-    this.camera.rotateZ(this.roll);
-    this.camera.updateProjectionMatrix();
 
     const { l } = rankLamps(this.track.data.lamps, car.x, car.y)[0]!;
     const dx = l.x - car.x, dy = l.y - car.y, d = Math.hypot(dx, dy) || 1;
@@ -122,6 +149,39 @@ export class ViewB extends View {
     this.sun.position.set(car.x + (dx / d) * lean2 * 10, 10, -(car.y + (dy / d) * lean2 * 10));
     this.sun.target.position.set(car.x, 0, -car.y);
     this.shadowFloor.position.set(car.x, 0.016, -car.y);
+  }
+
+  /** Cámara que sigue al coche por detrás: el rumbo mezcla hacia dónde apunta y hacia dónde se mueve, con retardo. */
+  private chaseCamera(m: Extract<(typeof CAMERAS)[number], { back: number }>, car: FrameData['car'], aspect: number, dt: number): void {
+    const rig = this.rig;
+    const speed = Math.hypot(car.vx, car.vy);
+    let target = car.heading;
+    if (speed > 4) {
+      const move = Math.atan2(car.vy, car.vx);
+      let d = move - car.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      target = car.heading + d * 0.62 * clamp((speed - 4) / 8, 0, 1);
+    }
+    if (!this.chaseStarted) { this.chaseYaw = target; this.chaseStarted = true; }
+    const diff = Math.atan2(Math.sin(target - this.chaseYaw), Math.cos(target - this.chaseYaw));
+    this.chaseYaw += diff * (1 - Math.exp(-dt * 3.2));
+    const fx = Math.cos(this.chaseYaw), fy = Math.sin(this.chaseYaw);
+    const t = clamp(speed / 34, 0, 1);
+    const back = m.back + t * 1.4, up = m.up + t * 0.2;
+    const cx = car.x + rig.shakeX, cy = car.y + rig.shakeY;
+    this.perspective.near = 0.3;
+    this.perspective.fov = m.fov + t * m.widen;
+    this.perspective.aspect = aspect;
+    this.camera = this.perspective;
+    this.camera.position.set(cx - fx * back, up, -(cy - fy * back));
+    this.camera.lookAt(car.x + fx * m.ahead, m.lift, -(car.y + fy * m.ahead));
+    this.camera.rotateZ(this.roll * 1.6);
+    this.camera.updateProjectionMatrix();
+    this.sky.visible = true;
+    this.sky.position.copy(this.camera.position);
+    rig.camX = car.x;
+    rig.camY = car.y;
+    this.effects.streakView = { camX: car.x, camY: car.y, viewW: 20, viewH: 14 };
   }
 
   render(): void {
@@ -134,7 +194,7 @@ export class ViewB extends View {
     const visible: [{ visible: boolean }, boolean][] = [];
     for (const o of this.scene.children) {
       // El sol sigue presente: si cambiara el número de luces entre pasadas, se reharían los programas.
-      if (o === this.world || o === this.sun || (o.type === 'Mesh' && (o as Mesh).renderOrder === 9)) continue;
+      if (o === this.world || o === this.sun || o === this.sky || (o.type === 'Mesh' && (o as Mesh).renderOrder === 9)) continue;
       visible.push([o, o.visible]);
       o.visible = false;
     }

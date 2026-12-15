@@ -6,6 +6,9 @@ import type { Track } from '../core/track';
 import type { CarInput, CarState } from '../core/vehicle';
 import type { Rig } from './common/rig';
 
+/** Cámaras de la versión B, en el orden en que se alternan. */
+export const CAMERA_NAMES = ['aérea', 'persecución alta', 'persecución baja'] as const;
+
 export const QUALITY = [2, 1.6, 1.3] as const;
 export type Version = 'a' | 'b';
 export const VERSION_NAMES: Record<Version, string> = { a: 'A · 2D HD', b: 'B · 3D' };

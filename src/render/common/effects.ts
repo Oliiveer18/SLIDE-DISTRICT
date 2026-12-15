@@ -287,6 +287,8 @@ export class Effects {
   density = 1;
 
   private readonly streaks: Streaks;
+  /** Con cámaras de persecución, las estelas de velocidad se reparten alrededor del coche y no en los bordes de un plano cenital. */
+  streakView: { camX: number; camY: number; viewW: number; viewH: number } | null = null;
 
   /** smokeOrder: en la versión A el humo va por debajo del sprite del coche; en la B manda la profundidad. */
   constructor(scene: Scene, smokeMap: Texture, private readonly lamps: Lamp[], private readonly wet: WetMap, smokeOrder: number) {
@@ -357,6 +359,6 @@ export class Effects {
     this.smoke.update(dt, 1.6);
     this.spray.update(dt, 2.6);
     this.sparks.update(dt);
-    this.streaks.update(car, view, dt);
+    this.streaks.update(car, this.streakView ?? view, dt);
   }
 }

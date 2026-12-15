@@ -1,11 +1,18 @@
 /** Puerto en tres dimensiones: geometría con luz cocida (tools/art/harbor3d.py), suelo mojado y agua. */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute,
-  InstancedBufferGeometry, InterleavedBuffer, InterleavedBufferAttribute, Mesh, MeshBasicMaterial, NoColorSpace,
+  InstancedBufferGeometry, InterleavedBuffer, InterleavedBufferAttribute, Mesh, NoColorSpace,
   PlaneGeometry, type Scene, ShaderMaterial, type Texture, Vector2, Vector3,
 } from 'three';
 import type { TrackData } from '../../core/track';
 import data from '../../data/tracks/harbor3d.json';
+
+/** Niebla de distancia: casi nada se nota con la cámara aérea, y esconde el final del mundo con la de persecución. */
+const FOG_CHUNK = `
+  vec3 fogged(vec3 c, vec3 world) {
+    float d = distance(world.xz, cameraPosition.xz);
+    return mix(c, vec3(0.085, 0.08, 0.125), smoothstep(55.0, 175.0, d) * 0.94);
+  }`;
 
 export interface SharedUniforms {
   uTime: { value: number };
@@ -49,6 +56,7 @@ const FRAGMENT = `
   #endif
   uniform vec2 uCar, uDir; uniform float uBrake, uMirror;
   varying vec3 vWorld;
+  ${FOG_CHUNK}
   void main() {
     if (uMirror > 0.5) {
       if (vWorld.y > -0.02) discard;            // en el espejo solo vale lo que queda bajo el suelo
@@ -74,7 +82,7 @@ const FRAGMENT = `
     c += head * (c * vec3(1.3, 1.5, 1.9) + vec3(0.025, 0.032, 0.045));
     float tail = smoothstep(4.5, 1.0, length(rel + uDir * 2.6)) * smoothstep(2.5, 0.3, height);
     c += tail * (0.45 + 0.9 * uBrake) * (c * vec3(1.2, 0.1, 0.12) + vec3(0.07, 0.0, 0.008));
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(fogged(c, vWorld), 1.0);
   }`;
 
 function envMaterial(shared: SharedUniforms, map?: Texture): ShaderMaterial {
@@ -129,6 +137,7 @@ export function createGround(scene: Scene, track: TrackData, base: Texture, mask
     fragmentShader: `
       uniform sampler2D uBase, uMask, uReflection; uniform float uTime; uniform vec2 uResolution;
       varying vec2 vUv; varying vec2 vWorld;
+      ${FOG_CHUNK}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -162,7 +171,7 @@ export function createGround(scene: Scene, track: TrackData, base: Texture, mask
         r += texture2D(uReflection, uv + ripple - vec2(0.0, blur * 2.4)).rgb * 0.1;
         float strength = clamp(0.05 + 0.3 * wet + 0.55 * pool + water * 0.15, 0.0, 0.85);
         c = c * (1.0 - 0.22 * pool) + r * strength;
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(fogged(c, vec3(vWorld.x, 0.0, -vWorld.y)), 1.0);
       }`,
   });
   const quay = data.quay;
@@ -176,11 +185,39 @@ export function createGround(scene: Scene, track: TrackData, base: Texture, mask
     scene.add(m);
     return m;
   };
-  const backdrop = new Mesh(new PlaneGeometry(500, 500), new MeshBasicMaterial({ color: new Color().setStyle('#05080d', NoColorSpace), toneMapped: false }));
-  backdrop.rotation.x = -Math.PI / 2;
-  backdrop.position.y = data.water - 0.3;
-  scene.add(backdrop);
-  return [piece(quay, y1, 0, false), piece(y0, quay - 0.4, data.water, true), backdrop];
+  // Fuera del recinto: mar al sur y explanada oscura al resto, hasta donde la niebla lo traga.
+  const outer = (height: number, land: boolean) => {
+    const m = new Mesh(new PlaneGeometry(900, 900), new ShaderMaterial({
+      uniforms: { uReflection: reflection.uReflection, uResolution: reflection.uResolution, uTime: shared.uTime },
+      defines: land ? { LAND: 1 } : {},
+      vertexShader: `varying vec3 vWorld; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }`,
+      fragmentShader: `
+        uniform sampler2D uReflection; uniform vec2 uResolution; uniform float uTime;
+        varying vec3 vWorld;
+        ${FOG_CHUNK}
+        void main() {
+          vec2 uv = gl_FragCoord.xy / uResolution;
+          float w = sin(vWorld.x * 0.9 + uTime * 1.2) * sin(vWorld.z * 1.3 - uTime * 0.8);
+          #ifdef LAND
+            vec3 c = vec3(0.022, 0.026, 0.036);
+            float k = 0.14;
+            vec2 rip = vec2(w * 0.004, 0.0);
+          #else
+            vec3 c = vec3(0.012, 0.03, 0.045);
+            float k = 0.5;
+            vec2 rip = vec2(w * 0.012, w * 0.006);
+          #endif
+          c += texture2D(uReflection, uv + rip).rgb * k;
+          gl_FragColor = vec4(fogged(c, vWorld), 1.0);
+        }`,
+      polygonOffset: true, polygonOffsetFactor: land ? 4 : 0, polygonOffsetUnits: land ? 4 : 0,
+    }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(0, height, land ? -(quay + 450) : 0);
+    scene.add(m);
+    return m;
+  };
+  return [piece(quay, y1, 0, false), piece(y0, quay - 0.4, data.water, true), outer(data.water - 0.3, false), outer(-0.08, true)];
 }
 
 /** Halos de las farolas: se ven en el aire y, sobre todo, estirados en el suelo mojado. */

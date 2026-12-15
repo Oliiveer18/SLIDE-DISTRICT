@@ -9,7 +9,7 @@ import harbor from './data/tracks/harbor.json';
 import { DriveStats, FrameStats, Heartbeat } from './game/telemetry';
 import { Input, type Scheme, SCHEMES } from './input/input';
 import { Rig } from './render/common/rig';
-import { QUALITY, type Version, type View, VERSION_NAMES } from './render/view';
+import { CAMERA_NAMES, QUALITY, type Version, type View, VERSION_NAMES } from './render/view';
 import { Hud } from './ui/hud';
 
 declare const __VERSION__: string;
@@ -17,8 +17,8 @@ declare const __VERSION__: string;
 const TEST_SECONDS = 600;
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean; version: Version; ortho: boolean }
-const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false };
+interface Settings { scheme: Scheme; shake: boolean; quality: 'auto' | 0 | 1 | 2; perf: boolean; version: Version; ortho: boolean; camera: number }
+const DEFAULTS: Settings = { scheme: 'deslizar', shake: true, quality: 'auto', perf: false, version: 'a', ortho: false, camera: 0 };
 const REPORTS = 'slide-district:informes';
 
 function loadSettings(): Settings {
@@ -80,14 +80,14 @@ async function main(): Promise<void> {
     controls.scheme = settings.scheme;
     $('touch').dataset.scheme = settings.scheme;
     rig.shakeEnabled = settings.shake;
-    if ('ortho' in view) (view as View & { ortho: boolean }).ortho = settings.ortho;
+    if ('camMode' in view) (view as View & { camMode: number }).camMode = settings.camera;
     view.setQuality(settings.quality === 'auto' ? 0 : settings.quality);
     $('perf').hidden = !settings.perf;
     $('toggleShake').textContent = `Vibración de cámara: ${settings.shake ? 'sí' : 'no'}`;
     $('toggleQuality').textContent = `Resolución: ${settings.quality === 'auto' ? 'automática' : `×${QUALITY[settings.quality]}`}`;
     $('togglePerf').textContent = `Medidor: ${settings.perf ? 'visible' : 'oculto'}`;
     $('toggleCamera').hidden = version !== 'b';
-    $('toggleCamera').textContent = `Cámara: ${settings.ortho ? 'ortográfica' : 'perspectiva'}`;
+    $('toggleCamera').textContent = `Cámara: ${CAMERA_NAMES[settings.camera] ?? 'aérea'}`;
     for (const b of document.querySelectorAll<HTMLElement>('[data-version]')) b.classList.toggle('selected', b.dataset.version === version);
     for (const b of $('schemes').children) b.classList.toggle('selected', (b as HTMLElement).dataset.scheme === settings.scheme);
     save();
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
       render: {
         memoriaTexturasMB: memory.texturas, memoriaGeometriaMB: memory.geometria, escalaResolucion: view.pixelRatio,
         bajadasDeCalidad: qualityDrops, llamadas: info.render.calls, triangulos: info.render.triangles,
-        cargaS: +loadSeconds.toFixed(1), descargaMB: downloadedMegabytes(), camara: version === 'b' ? (settings.ortho ? 'ortográfica' : 'perspectiva') : 'cenital',
+        cargaS: +loadSeconds.toFixed(1), descargaMB: downloadedMegabytes(), camara: version === 'b' ? (CAMERA_NAMES[settings.camera] ?? 'aérea') : 'cenital',
       },
       rendimiento: { ...frames.summary(), costeCpuMs: { p50: cpu.percentile(0.5), p95: cpu.percentile(0.95) } },
       prueba10min: testResult,
@@ -210,7 +210,7 @@ async function main(): Promise<void> {
   $('resume').onclick = () => resume();
   $('recover').onclick = () => { world.recover(); drive.resets++; resume(); };
   $('restart').onclick = () => { world.scorer.banked = 0; world.recover(); drive = new DriveStats(); frames = new FrameStats(); cpu = new FrameStats(); resume(); };
-  $('toggleCamera').onclick = () => { settings.ortho = !settings.ortho; applySettings(); };
+  $('toggleCamera').onclick = () => { settings.camera = (settings.camera + 1) % CAMERA_NAMES.length; applySettings(); };
   $('switchVersion').onclick = () => { report(); switchTo(version === 'a' ? 'b' : 'a'); };
   $('switchVersion').textContent = `Cambiar a ${VERSION_NAMES[version === 'a' ? 'b' : 'a']}`;
   $('toggleShake').onclick = () => { settings.shake = !settings.shake; applySettings(); };

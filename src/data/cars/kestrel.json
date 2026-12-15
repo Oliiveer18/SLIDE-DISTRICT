@@ -28,11 +28,12 @@
   "rollingResistance": 12,
   "driftGripLoss": 0.4,
   "releaseAssist": 1.0,
-  "slideScrub": 140,
+  "slideScrub": 20,
   "idleDriftHold": 0.1,
   "downforce": 1.2,
   "driftIntent": 0.5,
   "driftAngle": 0.7,
   "driftHold": 18,
-  "driftDamp": 4
+  "driftDamp": 4,
+  "driftDrive": 1.4
 }

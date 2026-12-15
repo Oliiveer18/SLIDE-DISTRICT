@@ -21,9 +21,9 @@ describe('vuelta completa', () => {
   it('stick a fondo con gas da 360° en menos de 9 s a 36, 72 y 108 km/h', () => {
     for (const v of [10, 20, 30]) expect(turned(v, gas, 9)).toBeGreaterThan(2 * Math.PI);
   });
-  it('con freno de mano da 360° en menos de 7,5 s', () => {
-    for (const v of [10, 20, 30]) {
-      expect(turned(v, (t) => ({ steer: 1, throttle: 1, brake: 0, handbrake: t < 0.6 }), 7.5)).toBeGreaterThan(2 * Math.PI);
+  it('con freno de mano da 360° en menos de 7,5 s a 36 y 72 km/h, y en menos de 10 s a 108', () => {
+    for (const [v, T] of [[10, 7.5], [20, 7.5], [30, 10]] as const) {
+      expect(turned(v, (t) => ({ steer: 1, throttle: 1, brake: 0, handbrake: t < 0.6 }), T)).toBeGreaterThan(2 * Math.PI);
     }
   });
 });
@@ -69,5 +69,18 @@ describe('derrape progresivo', () => {
   });
   it('con poco stick el coche apenas se desliza', () => {
     expect(angle(20, 0.2, 1)).toBeLessThan(5);
+  });
+});
+
+describe('velocidad en el derrape', () => {
+  it('un derrape medio mantiene la velocidad: no pierde más del 15% en 4 s', () => {
+    for (const v0 of [20, 28]) {
+      const s = createCarState(0, 0, 0);
+      s.vx = v0;
+      for (let t = 0; t < 4; t += 1 / 120) {
+        stepCar(s, kestrel as unknown as CarParams, { steer: t < 0.25 ? 0 : 0.7, throttle: 1, brake: 0, handbrake: false }, 1 / 120);
+      }
+      expect(Math.hypot(s.vx, s.vy)).toBeGreaterThan(v0 * 0.85);
+    }
   });
 });

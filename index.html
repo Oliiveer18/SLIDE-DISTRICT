@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Slide District">
+  <meta name="theme-color" content="#07090e">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <title>SLIDE DISTRICT</title>
+  <script type="module" crossorigin src="./assets/index-DiQveX0w.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CmFnq5SK.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="vignette"></div>
+
+  <div id="hud" hidden>
+    <div class="score">
+      <div class="label">PUNTOS</div>
+      <div id="banked" class="num">0</div>
+    </div>
+    <div class="combo" id="combo">
+      <div id="multiplier" class="mult">×1</div>
+      <div id="pending" class="num">0</div>
+      <div class="angle"><i id="angleBar"></i></div>
+      <div id="angleText" class="label">0°</div>
+    </div>
+    <button id="pauseButton" aria-label="Pausa"><i></i><i></i></button>
+    <div class="speed"><span id="speed" class="num">0</span><span class="label">KM/H</span></div>
+    <div id="perf" hidden></div>
+    <div id="test" hidden></div>
+  </div>
+
+  <div id="touch" hidden>
+    <div id="knob" hidden><i></i></div>
+    <div class="cluster left">
+      <button data-role="left" aria-label="Izquierda">◀</button>
+      <button data-role="right" aria-label="Derecha">▶</button>
+    </div>
+    <div class="cluster right">
+      <button data-role="hand" class="hand">FRENO<br>DE MANO</button>
+      <button data-role="brake" class="brake">FRENO</button>
+      <button data-role="gas" class="gas">GAS</button>
+    </div>
+  </div>
+
+  <div id="title" class="screen">
+    <div class="brand"><span>SLIDE</span><em>DISTRICT</em></div>
+    <div class="sub">MUELLE 7 · COMPARACIÓN VISUAL · <span id="build"></span></div>
+    <div class="row versions">
+      <button data-version="a"><b>A</b> · 2D HD cenital</button>
+      <button data-version="b"><b>B</b> · 3D inclinada</button>
+      <button data-version="c"><b>C</b> · Ciudad</button>
+    </div>
+    <div id="loading"><div class="bar"><i id="progress"></i></div><div id="loadingText">Cargando…</div></div>
+    <div id="menuStart" hidden>
+      <button id="play" class="primary">JUGAR</button>
+      <button id="garageTitle">Garaje · <span class="gc"></span></button>
+      <button id="stress">Prueba de 10 minutos</button>
+    </div>
+    <p class="hint" id="install" hidden>Para jugar a pantalla completa: botón Compartir de Safari → «Añadir a pantalla de inicio».</p>
+    <p class="hint">Entra en la curva, toca el freno de mano y mantén el gas. Contravolantea para sostener el derrape.</p>
+  </div>
+
+  <div id="menu" class="screen" hidden>
+    <h2>PAUSA · <span id="versionName"></span></h2>
+    <div class="row">
+      <button id="resume" class="primary">Seguir</button>
+      <button id="recover">Recolocar coche</button>
+      <button id="restart">Reiniciar marcador</button>
+      <button id="garagePause">Garaje</button>
+    </div>
+    <div class="row" id="schemes"></div>
+    <div class="row">
+      <button id="toggleShake"></button>
+      <button id="toggleQuality"></button>
+      <button id="togglePerf"></button>
+      <button id="toggleCamera"></button>
+    </div>
+    <div class="row">
+      <button id="switchVersion"></button>
+      <button id="stress2">Prueba de 10 minutos</button>
+      <button id="showReport" class="primary">Informe de la prueba</button>
+    </div>
+    <p id="padName" class="hint"></p>
+    <p class="hint">Mando: stick izquierdo gira · R2 gas · L2 freno · ✕ freno de mano · △ recolocar · Options pausa</p>
+  </div>
+
+  <div id="garage" class="screen" hidden></div>
+
+  <div id="report" class="screen" hidden>
+    <h2>INFORME</h2>
+    <textarea id="reportText" readonly></textarea>
+    <div class="row">
+      <button id="copyReport" class="primary">Copiar</button>
+      <button id="shareReport">Compartir</button>
+      <button id="closeReport">Volver</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="rotate"><div>↻</div>Gira el móvil para jugar en horizontal</div>
+</body>
+</html>

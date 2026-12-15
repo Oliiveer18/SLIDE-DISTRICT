@@ -175,7 +175,7 @@ export class ViewB extends View {
     }
     if (!this.chaseStarted) { this.chaseYaw = target; this.chaseStarted = true; }
     const diff = Math.atan2(Math.sin(target - this.chaseYaw), Math.cos(target - this.chaseYaw));
-    this.chaseYaw += diff * (1 - Math.exp(-dt * 3.2));
+    this.chaseYaw += diff * (1 - Math.exp(-dt * 4.4));
     const fx = Math.cos(this.chaseYaw), fy = Math.sin(this.chaseYaw);
     const t = clamp(speed / 34, 0, 1);
     const back = m.back + t * 1.4, up = m.up + t * 0.2;

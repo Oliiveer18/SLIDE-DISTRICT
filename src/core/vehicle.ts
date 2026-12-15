@@ -35,6 +35,7 @@ export interface CarParams {
   spinDamping: number; // 1/s
   dragCoeff: number; // N/(m/s)²
   rollingResistance: number; // N/(m/s)
+  idleDriftHold?: number; // 0..1: cuánto del derrape sostenido por gas se mantiene con el stick suelto (menos = el coche se endereza antes)
   slideScrub?: number; // N/(m/s): el neumático arrastrado de lado frena; sin esto un derrape con gas a fondo acelera y abre la curva
 }
 
@@ -132,7 +133,8 @@ export function stepCar(s: CarState, p: CarParams, input: CarInput, dt: number):
   const combined = Math.sqrt(Math.max(0.05, 1 - p.throttleSlip * used * used));
   // Histéresis arcade: ya derrapando, el gas mantiene suelto el tren trasero; al soltarlo, vuelve el agarre.
   const sliding = u > 2 ? clamp((Math.abs(Math.atan2(v, u)) - 0.12) / 0.2, 0, 1) : 0;
-  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * sliding * clamp((throttle - 0.35) / 0.4, 0, 1));
+  const hold = (p.idleDriftHold ?? 1) + (1 - (p.idleDriftHold ?? 1)) * clamp(Math.abs(steerIn) * 3, 0, 1);
+  const rearGrip = input.handbrake ? p.handbrakeGrip : combined * (1 - p.driftGripLoss * hold * sliding * clamp((throttle - 0.35) / 0.4, 0, 1));
   const latF = -p.muFront * loadF * tireCurve(alphaF, p.peakSlipFront, p.slideRatioFront);
   const latR = -maxR * rearGrip * tireCurve(alphaR, p.peakSlipRear, p.slideRatioRear);
 
